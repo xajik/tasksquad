@@ -26,12 +26,16 @@ export async function evidenceStatements(
     now = Date.now(),
     ops: D1PreparedStatement[] = []
   await assertPublishableEvidence(db, g.id, items, c.policy.freshness_ms, now)
+  // IDs minted in this batch: two observations in one result may reuse an ID, and the
+  // SELECT below cannot see rows that are only queued in ops.
+  const used = new Set<string>()
   for (const e of items) {
     // Agents pick evidence IDs, but the primary key is global: a later step reusing "ev1" must not
     // block acceptance. Downstream readers take IDs from the stored rows, so mint a fresh one.
     let evidenceId = String(e.id)
-    if (await sql(db, 'SELECT id FROM graph_evidence WHERE id=?', evidenceId).first()) evidenceId = id()
-    storedIds?.set(String(e.id), evidenceId)
+    if (used.has(evidenceId) || await sql(db, 'SELECT id FROM graph_evidence WHERE id=?', evidenceId).first()) evidenceId = id()
+    used.add(evidenceId)
+    if (!storedIds?.has(String(e.id))) storedIds?.set(String(e.id), evidenceId)
     ops.push(
       sql(
         db,
