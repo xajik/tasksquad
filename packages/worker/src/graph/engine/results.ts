@@ -4,7 +4,7 @@ import { assignment, commit, configuration, json, rows, sql, type Assignment, ty
 import { resolveEvidenceIds } from './accept/review.js'
 import { rebindExecutionReview } from './accept/execute.js'
 import { accept } from './accept.js'
-import { assertPlanSources, planContext } from './shared.js'
+import { assertPlanActions, planContext, planValidationErrors } from './shared.js'
 import { assertContinuationVerified, assertEvidenceResources, assertGoalImpacts, assertPublishableEvidence, assertReconcileRestoration } from './assertions.js'
 
 export async function resolve(
@@ -62,14 +62,20 @@ export async function revalidateReviews(db: D1Database, g: Graph): Promise<void>
   const { policy } = await configuration(db, g)
   const waiting = await rows<Result>(
     db,
-    `SELECT r.* FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id JOIN graph_assignments a ON a.id=t.assignment_id WHERE a.graph_id=? AND (a.role='continue' OR (?='yolo' AND (a.role='plan' OR (a.role='repair' AND json_extract(a.input,'$.original_role')='plan')) AND r.validation_error='Error: Action source outside permitted graph')) AND r.status='review' AND r.parsed IS NOT NULL`,
-    g.id, policy.review === 'yolo' ? 'yolo' : ''
+    `SELECT r.* FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id
+     JOIN graph_assignments a ON a.id=t.assignment_id
+     WHERE a.graph_id=? AND r.status='review' AND r.parsed IS NOT NULL
+       AND (a.role='continue' OR (? AND r.validation_error IN (?,?,?)
+         AND (a.role='plan' OR (a.role='repair' AND json_extract(a.input,'$.original_role')='plan'))))`,
+    g.id,
+    policy.review === 'yolo' ? 1 : 0,
+    ...Object.values(planValidationErrors).map((message) => String(new Error(message)))
   )
   for (const r of waiting) {
     const { a, original, t } = await resolve(db, r)
     try {
       const parsed = JSON.parse(r.parsed as string) as Data
-      if (original.role === 'plan') await assertPlanSources(db, g.id, parsed)
+      if (original.role === 'plan') await assertPlanActions(db, g.id, parsed)
       else await assertContinuationVerified(db, original, parsed)
     } catch (e) {
       await invalidateResult(db, g, r, a, t, e)
@@ -99,7 +105,7 @@ export async function processResults(db: D1Database, g: Graph, semantic?: Semant
     const awaitingGrade = c.policy.review === 'quality_50' && original.role === 'execute'
     try {
       const parsed = parseResult(original.role as keyof typeof templates, r.raw, c.policy.review)
-      if (original.role === 'plan' && c.policy.review === 'yolo') await assertPlanSources(db, g.id, parsed as Data)
+      if (original.role === 'plan' && c.policy.review === 'yolo') await assertPlanActions(db, g.id, parsed as Data)
       assertEvidenceResources(original, parsed as Data)
       await assertReconcileRestoration(db, original, parsed as Data)
       await assertContinuationVerified(db, original, parsed as Data)

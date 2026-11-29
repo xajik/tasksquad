@@ -1,30 +1,13 @@
 import { id, json, sql, type Data } from '../../store.js'
 import { actionLedger, findDuplicate, MAX_OPEN_PROPOSALS_PER_STATE, nearDuplicates, openProposals } from '../../dedup.js'
-import { assertPlanSources, executionNodes } from '../shared.js'
+import { assertPlanActions, executionNodes } from '../shared.js'
 
 import type { AcceptCtx } from './context.js'
 
 export async function acceptPlan(x: AcceptCtx): Promise<void> {
   const { db, g, r, original, d, ops, enqueue, semantic } = x
-  await assertPlanSources(db, g.id, d)
+  await assertPlanActions(db, g.id, d)
   for (const action of d.actions as Data[]) {
-    if (
-      !(action.steps as unknown[]).length ||
-      !(action.undo_steps as unknown[]).length ||
-      !(action.restoration_predicates as unknown[]).length ||
-      !action.baseline
-    )
-      throw new Error('Action needs a complete restoration contract')
-    for (const resource of action.resource_versions as string[])
-      if (
-        !(await sql(
-          db,
-          "SELECT id FROM graph_resources WHERE id=? AND graph_id=? AND visibility='execution'",
-          resource,
-          g.id
-        ).first())
-      )
-        throw new Error('Plan references unavailable resources')
     // Dedup before spending a reviewer: an action that restates one already tried is dropped (recorded as
     // rejected), and a state with enough open proposals takes no more until they resolve.
     const proposalId = id()

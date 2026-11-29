@@ -80,13 +80,32 @@ export async function executionNodes(db: D1Database, graphId: string): Promise<D
   )
 }
 
-/** Validate planner output against the same active observations supplied to planners. */
-export async function assertPlanSources(db: D1Database, graphId: string, plan: Data): Promise<void> {
+export const planValidationErrors = {
+  source: 'Action source outside permitted graph',
+  restoration: 'Action needs a complete restoration contract',
+  resource: 'Plan references unavailable resources'
+} as const
+
+/** Validate all action prerequisites before reserving a review or publishing proposals. */
+export async function assertPlanActions(db: D1Database, graphId: string, plan: Data): Promise<void> {
   const actions = plan.actions as Data[]
   if (!actions.length) return
-  const allowed = new Set((await executionNodes(db, graphId)).map((node) => node.id))
-  if (actions.some((action) => !allowed.has(action.from_id)))
-    throw new Error('Action source outside permitted graph')
+  const sources = new Set((await executionNodes(db, graphId)).map((node) => node.id))
+  const resources = actions.some((action) => (action.resource_versions as string[]).length)
+    ? new Set((await executionResources(db, graphId)).map((resource) => resource.id))
+    : new Set()
+  for (const action of actions) {
+    if (!sources.has(action.from_id)) throw new Error(planValidationErrors.source)
+    if (
+      !(action.steps as unknown[]).length ||
+      !(action.undo_steps as unknown[]).length ||
+      !(action.restoration_predicates as unknown[]).length ||
+      !action.baseline
+    )
+      throw new Error(planValidationErrors.restoration)
+    if ((action.resource_versions as string[]).some((id) => !resources.has(id)))
+      throw new Error(planValidationErrors.resource)
+  }
 }
 
 export async function executedLineage(db: D1Database, graphId: string, first: string | null): Promise<string[]> {

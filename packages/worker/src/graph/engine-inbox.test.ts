@@ -267,8 +267,18 @@ describe('graph inbox, review and access', () => {
     expect(await rows(db, "SELECT * FROM graph_serial_queue WHERE work_id=? AND status='pending'", followup.id)).toHaveLength(1)
   })
 
-  it.each([false, true])('repairs a YOLO plan with an invalid source (legacy review=%s)', async (legacy) => {
+  it.each([
+    [false, 'source'],
+    [true, 'source'],
+    [false, 'resource'],
+    [true, 'resource']
+  ] as const)('repairs an invalid YOLO plan (legacy review=%s, invalid %s)', async (legacy, invalid) => {
     const { g, agent } = await fixture('yolo')
+    const source = await sql(db, "SELECT id FROM graph_nodes WHERE graph_id=? AND kind='observed'", g.id)
+      .first<{ id: string }>()
+    const validationError = invalid === 'source'
+      ? 'Error: Action source outside permitted graph'
+      : 'Error: Plan references unavailable resources'
     const plan = await assignment(db, g, 'plan', {})
     await db.batch([...plan.statements, sql(db, "UPDATE graphs SET status='running' WHERE id=?", g.id)])
     await tick(env(), g.id)
@@ -276,7 +286,7 @@ describe('graph inbox, review and access', () => {
       title: 'Measure source',
       description: '',
       body: 'Read the state',
-      from_id: 'unknown-source',
+      from_id: invalid === 'source' ? 'unknown-source' : source!.id,
       baseline: 'cfg-v1',
       expected_quality: 0.7,
       restoration_predicates: ['restored'],
@@ -284,14 +294,14 @@ describe('graph inbox, review and access', () => {
       undo_steps: ['Verify unchanged baseline'],
       cost: 1,
       recovery_cost: 1,
-      resource_versions: [],
+      resource_versions: invalid === 'resource' ? ['unknown-resource'] : [],
       effects: ['read-only']
     }] }
     const { attempt } = await deliver(g.id, agent, JSON.stringify(result))
     if (legacy) {
       await db.batch([
         sql(db, "UPDATE graph_results SET status='review',parsed=?,validation_error=? WHERE attempt_id=?",
-          JSON.stringify(result), 'Error: Action source outside permitted graph', attempt.id),
+          JSON.stringify(result), validationError, attempt.id),
         sql(db, "UPDATE graph_assignments SET status='review' WHERE id=?", plan.id)
       ])
     }
