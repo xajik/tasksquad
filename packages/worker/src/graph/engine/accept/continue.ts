@@ -18,7 +18,7 @@ export async function acceptContinue(x: AcceptCtx): Promise<void> {
   if (!found) throw new Error('Missing blocked assignment')
   // A reply to a blocked continue must resume the step that started it, never spawn another
   // continue (that looped: continue -> restart -> continue ...).
-  const { root: parent } = await continuationRoot(db, found)
+  const { root: parent, ancestors } = await continuationRoot(db, found, g.id)
   if (parent.role === 'continue') throw new Error('Continuation has no original assignment')
   if (d.decision === 'blocked')
     // The newest request belongs to this continuation, not its ancestor.
@@ -63,6 +63,14 @@ export async function acceptContinue(x: AcceptCtx): Promise<void> {
           input.serial_work_id
         )
       )
+    // The replacement owns the work now. Keep the ancestor chain for history and owner answers.
+    ops.push(sql(
+      db,
+      `UPDATE graph_assignments SET status='cancelled',cancel_reason='continued'
+       WHERE graph_id=? AND status='continuation' AND id IN (SELECT value FROM json_each(?))`,
+      g.id,
+      JSON.stringify(ancestors)
+    ))
     if (d.decision === 'replan') {
       // The owner approved work that the current plan does not cover. Send it back to planning with the
       // approval as input; never make the owner author a plan or look up internal IDs.

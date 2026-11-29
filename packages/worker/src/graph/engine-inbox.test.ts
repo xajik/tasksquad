@@ -14,6 +14,7 @@ import {
 import { graph, configuration, sql, rows, assignment, nodeStatements, type Assignment, type Result } from './store.js'
 import { templates } from './contracts.js'
 import { resource } from './mutations.js'
+import { maintenance } from './maintenance.js'
 import { materialize, embeddingChunks } from './outbox.js'
 import { search } from './search.js'
 import { run, tick, bindStatement, processResults, sessionFraming } from './engine.js'
@@ -577,6 +578,21 @@ describe('graph inbox, review and access', () => {
       assignmentId
     )
     expect(restarted).toHaveLength(1)
+    const superseded = () => sql(db,
+      "SELECT COUNT(*) AS count FROM graph_assignments WHERE graph_id=? AND status='cancelled' AND cancel_reason='continued'",
+      g.id
+    ).first<{ count: number }>()
+    expect(await superseded()).toEqual({ count: 3 })
+    // Simulate old data where a completed continuation left its ancestors live.
+    await sql(db,
+      "UPDATE graph_assignments SET status='continuation',cancel_reason=NULL WHERE graph_id=? AND cancel_reason='continued'",
+      g.id
+    ).run()
+    await maintenance(env(), g.id)
+    expect(await superseded()).toEqual({ count: 3 })
+    const reconciled = await graph(db, g.id)
+    await maintenance(env(), g.id)
+    expect((await graph(db, g.id)).version).toBe(reconciled.version)
     expect(JSON.parse(restarted[0].input).user_input).toContain('First approval')
     expect(JSON.parse(restarted[0].input).user_input).toContain('Approval answer 3')
     // The restarted executor may encounter a different missing prerequisite.

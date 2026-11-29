@@ -17,18 +17,20 @@ export async function continuationRoot(
   db: D1Database,
   start: Assignment,
   graphId?: string
-): Promise<{ root: Assignment; missing: boolean }> {
+): Promise<{ root: Assignment; missing: boolean; ancestors: string[] }> {
   let root = start
+  const ancestors = [start.id]
   const seen = new Set<string>()
   while (root.role === 'continue' && root.parent_id && !seen.has(root.id)) {
     seen.add(root.id)
     const parent = graphId
       ? await sql(db, 'SELECT * FROM graph_assignments WHERE id=? AND graph_id=?', root.parent_id, graphId).first<Assignment>()
       : await sql(db, 'SELECT * FROM graph_assignments WHERE id=?', root.parent_id).first<Assignment>()
-    if (!parent) return { root, missing: true }
+    if (!parent) return { root, missing: true, ancestors }
     root = parent
+    ancestors.push(parent.id)
   }
-  return { root, missing: false }
+  return { root, missing: false, ancestors }
 }
 
 /** Restarted steps retain the answers on every earlier execution of that step. */

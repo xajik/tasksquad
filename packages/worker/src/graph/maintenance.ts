@@ -132,6 +132,40 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
       )
     await commit(db, g, 'timeout', t.id, {}, ops)
   }
+  // Close ancestors stranded by older successful continuations. A blocked continuation
+  // is still the active owner-input path, including when its reply was repaired.
+  const continued = await rows<{ id: string }>(
+    db,
+    `WITH RECURSIVE lineage(ancestor_id, child_id, child_role, child_status) AS (
+       SELECT a.id, child.id, child.role, child.status
+       FROM graph_assignments a JOIN graph_assignments child ON child.parent_id=a.id
+       WHERE a.graph_id=? AND a.status='continuation' AND child.graph_id=a.graph_id AND child.role='continue'
+       UNION
+       SELECT l.ancestor_id, child.id, child.role, child.status
+       FROM lineage l JOIN graph_assignments child ON child.parent_id=l.child_id
+       WHERE child.graph_id=? AND (
+          (l.child_status='continuation' AND child.role='continue') OR
+          (l.child_role='continue' AND l.child_status='accepted' AND child.role='repair' AND child.status='accepted')
+       )
+     )
+     SELECT DISTINCT l.ancestor_id AS id FROM lineage l
+     JOIN graph_attempts t ON t.assignment_id=l.child_id
+     JOIN graph_results r ON r.attempt_id=t.id
+     WHERE l.child_status='accepted' AND r.status='accepted'
+       AND json_extract(r.parsed,'$.decision') IN ('resume','restart','replan')`,
+    g.id,
+    g.id
+  )
+  if (continued.length) {
+    await commit(db, g, 'continuations_reconciled', null, { count: continued.length }, [
+      sql(db,
+        `UPDATE graph_assignments SET status='cancelled',cancel_reason='continued'
+         WHERE graph_id=? AND status='continuation' AND id IN (SELECT value FROM json_each(?))`,
+        g.id, JSON.stringify(continued.map(({ id }) => id))
+      ),
+      sql(db, "UPDATE graph_maintenance SET next_at=MIN(next_at,?) WHERE graph_id=? AND kind='revival'", now, g.id)
+    ])
+  }
   const jobs = await rows<{ kind: string }>(
     db,
     'SELECT kind FROM graph_maintenance WHERE graph_id=? AND next_at<=?',
