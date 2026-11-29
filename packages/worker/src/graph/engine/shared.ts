@@ -80,6 +80,15 @@ export async function executionNodes(db: D1Database, graphId: string): Promise<D
   )
 }
 
+/** Validate planner output against the same active observations supplied to planners. */
+export async function assertPlanSources(db: D1Database, graphId: string, plan: Data): Promise<void> {
+  const actions = plan.actions as Data[]
+  if (!actions.length) return
+  const allowed = new Set((await executionNodes(db, graphId)).map((node) => node.id))
+  if (actions.some((action) => !allowed.has(action.from_id)))
+    throw new Error('Action source outside permitted graph')
+}
+
 export async function executedLineage(db: D1Database, graphId: string, first: string | null): Promise<string[]> {
   const lineage = new Set<string>()
   let edge = first

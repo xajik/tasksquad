@@ -12,6 +12,7 @@ import {
 } from './store.js'
 import { retryDelay } from './engine.js'
 import { hash } from './contracts.js'
+import { planContext } from './engine/shared.js'
 
 export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promise<void> {
   const db = env.DB,
@@ -189,9 +190,11 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
         )
         if (paths.length) {
           const next = await assignment(db, g, 'plan', {
-            task: 'Review deactivated paths and their reasons. Propose new bounded alternatives; preserve user gates.',
+            task: 'Propose bounded alternatives that advance the graph goal. Use only active observations as action sources. Preserve user gates.',
+            goal: g.body,
+            success_rule: c.rule,
             paths,
-            observed_start: g.start_state
+            ...await planContext(db, g.id)
           })
           ops.push(...next.statements)
         }

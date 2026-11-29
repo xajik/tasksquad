@@ -267,10 +267,48 @@ describe('graph inbox, review and access', () => {
     expect(await rows(db, "SELECT * FROM graph_serial_queue WHERE work_id=? AND status='pending'", followup.id)).toHaveLength(1)
   })
 
+  it.each([false, true])('repairs a YOLO plan with an invalid source (legacy review=%s)', async (legacy) => {
+    const { g, agent } = await fixture('yolo')
+    const plan = await assignment(db, g, 'plan', {})
+    await db.batch([...plan.statements, sql(db, "UPDATE graphs SET status='running' WHERE id=?", g.id)])
+    await tick(env(), g.id)
+    const result = { actions: [{
+      title: 'Measure source',
+      description: '',
+      body: 'Read the state',
+      from_id: 'unknown-source',
+      baseline: 'cfg-v1',
+      expected_quality: 0.7,
+      restoration_predicates: ['restored'],
+      steps: ['Read source'],
+      undo_steps: ['Verify unchanged baseline'],
+      cost: 1,
+      recovery_cost: 1,
+      resource_versions: [],
+      effects: ['read-only']
+    }] }
+    const { attempt } = await deliver(g.id, agent, JSON.stringify(result))
+    if (legacy) {
+      await db.batch([
+        sql(db, "UPDATE graph_results SET status='review',parsed=?,validation_error=? WHERE attempt_id=?",
+          JSON.stringify(result), 'Error: Action source outside permitted graph', attempt.id),
+        sql(db, "UPDATE graph_assignments SET status='review' WHERE id=?", plan.id)
+      ])
+    }
+    await tick(env(), g.id)
+    expect(await sql(db, 'SELECT status FROM graph_results WHERE attempt_id=?', attempt.id).first())
+      .toEqual({ status: 'invalid' })
+    expect(await rows(db, "SELECT id FROM graph_assignments WHERE role='repair' AND parent_id=?", plan.id))
+      .toHaveLength(1)
+  })
+
   it('injects YOLO alongside each role skill, including repairs, only for opted-in graphs', async () => {
     const { g, agent } = await fixture('yolo')
     await sql(db, `INSERT INTO skills(id,team_id,name,content,created_at,updated_at)
       VALUES(?,?,'tsq-graph-grade','Custom grading instructions',0,0)`, crypto.randomUUID(), g.team_id).run()
+    await sql(db, `INSERT INTO skills(id,team_id,name,content,created_at,updated_at)
+      VALUES(?,?,'tsq-graph-yolo','If an approach fails, try another within your role.',0,0)`,
+    crypto.randomUUID(), g.team_id).run()
     const roles = [...Object.keys(templates) as (keyof typeof templates)[], 'repair'] as const
     for (const role of roles) {
       const next = await assignment(db, g, role, {}, { originalRole: 'execute' })

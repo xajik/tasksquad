@@ -1,21 +1,13 @@
 import { id, json, sql, type Data } from '../../store.js'
 import { actionLedger, findDuplicate, MAX_OPEN_PROPOSALS_PER_STATE, nearDuplicates, openProposals } from '../../dedup.js'
-import { executionNodes } from '../shared.js'
+import { assertPlanSources, executionNodes } from '../shared.js'
 
 import type { AcceptCtx } from './context.js'
 
 export async function acceptPlan(x: AcceptCtx): Promise<void> {
   const { db, g, r, original, d, ops, enqueue, semantic } = x
+  await assertPlanSources(db, g.id, d)
   for (const action of d.actions as Data[]) {
-    if (
-      !(await sql(
-        db,
-        "SELECT n.id FROM graph_nodes n WHERE n.id=? AND n.graph_id=? AND (n.kind='observed' OR EXISTS(SELECT 1 FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id JOIN graph_assignments a ON a.id=t.assignment_id WHERE r.id=n.source_result_id AND r.status='accepted' AND a.role IN ('execute','undo'))) AND (SELECT state FROM graph_node_states WHERE node_id=n.id ORDER BY id DESC LIMIT 1)='active'",
-        action.from_id,
-        g.id
-      ).first())
-    )
-      throw new Error('Action source outside permitted graph')
     if (
       !(action.steps as unknown[]).length ||
       !(action.undo_steps as unknown[]).length ||

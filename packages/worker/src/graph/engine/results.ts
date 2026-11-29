@@ -4,6 +4,7 @@ import { assignment, commit, configuration, json, rows, sql, type Assignment, ty
 import { resolveEvidenceIds } from './accept/review.js'
 import { rebindExecutionReview } from './accept/execute.js'
 import { accept } from './accept.js'
+import { assertPlanSources, planContext } from './shared.js'
 import { assertContinuationVerified, assertEvidenceResources, assertGoalImpacts, assertPublishableEvidence, assertReconcileRestoration } from './assertions.js'
 
 export async function resolve(
@@ -42,7 +43,13 @@ export async function invalidateResult(
       db,
       g,
       'repair',
-      { raw: r.raw, original_role: a.role, original_assignment: a.id, validation_error: String(e) },
+      {
+        raw: r.raw,
+        original_role: a.role,
+        original_assignment: a.id,
+        validation_error: String(e),
+        ...(a.role === 'plan' ? { goal: g.body, ...await planContext(db, g.id) } : {})
+      },
       { parent: a.id, node: a.node_id, edge: a.edge_id, originalRole: a.role as keyof typeof templates }
     )
     ops.push(...fix.statements)
@@ -50,18 +57,20 @@ export async function invalidateResult(
   await commit(db, g, 'parse_error', r.id, { error: String(e) }, ops)
 }
 
-/** A continuation waiting for review that can never be accepted (it predates parse-time validation) would hold
- * every later review behind it forever; send it back to the agent for repair. */
+/** Repair legacy results that cannot pass acceptance and would otherwise remain open indefinitely. */
 export async function revalidateReviews(db: D1Database, g: Graph): Promise<void> {
+  const { policy } = await configuration(db, g)
   const waiting = await rows<Result>(
     db,
-    `SELECT r.* FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id JOIN graph_assignments a ON a.id=t.assignment_id WHERE a.graph_id=? AND a.role='continue' AND r.status='review' AND r.parsed IS NOT NULL`,
-    g.id
+    `SELECT r.* FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id JOIN graph_assignments a ON a.id=t.assignment_id WHERE a.graph_id=? AND (a.role='continue' OR (?='yolo' AND (a.role='plan' OR (a.role='repair' AND json_extract(a.input,'$.original_role')='plan')) AND r.validation_error='Error: Action source outside permitted graph')) AND r.status='review' AND r.parsed IS NOT NULL`,
+    g.id, policy.review === 'yolo' ? 'yolo' : ''
   )
   for (const r of waiting) {
     const { a, original, t } = await resolve(db, r)
     try {
-      await assertContinuationVerified(db, original, JSON.parse(r.parsed as string) as Data)
+      const parsed = JSON.parse(r.parsed as string) as Data
+      if (original.role === 'plan') await assertPlanSources(db, g.id, parsed)
+      else await assertContinuationVerified(db, original, parsed)
     } catch (e) {
       await invalidateResult(db, g, r, a, t, e)
     }
@@ -90,6 +99,7 @@ export async function processResults(db: D1Database, g: Graph, semantic?: Semant
     const awaitingGrade = c.policy.review === 'quality_50' && original.role === 'execute'
     try {
       const parsed = parseResult(original.role as keyof typeof templates, r.raw, c.policy.review)
+      if (original.role === 'plan' && c.policy.review === 'yolo') await assertPlanSources(db, g.id, parsed as Data)
       assertEvidenceResources(original, parsed as Data)
       await assertReconcileRestoration(db, original, parsed as Data)
       await assertContinuationVerified(db, original, parsed as Data)
