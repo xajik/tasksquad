@@ -13,7 +13,11 @@ export function graphAttention(graph: GraphSnapshot) {
     if (id && !map.get(id)?.some((a) => a.assignmentId === item.assignmentId))
       map.set(id, [...(map.get(id) ?? []), item])
   }
+  const recovering = (a: GraphAssignment) => ['reconciling', 'restoring'].includes(a.status)
   for (const a of graph.assignments) {
+    // A restoring execution and the undo/reconcile child working on it are one recovery:
+    // surface only the newest link of the chain.
+    if (recovering(a) && graph.assignments.some((c) => c.parent_id === a.id && recovering(c))) continue
     const attempts = graph.attempts.filter((t) => t.assignment_id === a.id)
     const latest = latestGraphAttempt(graph, a.id)
     const diagnostic = graph.waiting?.[a.id]
