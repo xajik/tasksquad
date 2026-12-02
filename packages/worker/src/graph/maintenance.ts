@@ -166,13 +166,25 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
       sql(db, "UPDATE graph_maintenance SET next_at=MIN(next_at,?) WHERE graph_id=? AND kind='revival'", now, g.id)
     ])
   }
-  const jobs = await rows<{ kind: string }>(
+  const jobs = await rows<{ kind: string; last_trigger: string | null }>(
     db,
-    'SELECT kind FROM graph_maintenance WHERE graph_id=? AND next_at<=?',
+    'SELECT kind,last_trigger FROM graph_maintenance WHERE graph_id=? AND next_at<=?',
     g.id,
     now
   )
   for (const job of jobs) {
+    // `manual_pending` is set by run_maintenance; any other due run is the schedule.
+    const trigger = job.last_trigger === 'manual_pending' ? 'manual' : 'schedule'
+    const record = (outcome: string) =>
+      sql(
+        db,
+        'UPDATE graph_maintenance SET last_run_at=?,last_outcome=?,last_trigger=? WHERE graph_id=? AND kind=?',
+        now,
+        outcome,
+        trigger,
+        g.id,
+        job.kind
+      )
     const ops: D1PreparedStatement[] = [
       sql(
         db,
@@ -182,6 +194,8 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
         job.kind
       )
     ]
+    let outcome = 'nothing_to_do'
+    if (job.kind === 'timeout' && expired.length) outcome = `timed_out:${expired.length}`
     if (job.kind === 'cleanup') {
       // Work queued behind a blocked or reconciling step is starved, not stale:
       // expiring it would deactivate healthy nodes until the owner unblocks the graph.
@@ -190,12 +204,14 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
         "SELECT 1 FROM graph_assignments WHERE graph_id=? AND status IN ('blocked','error','reconciling') LIMIT 1",
         g.id
       ).first()
+      if (stalled) outcome = 'skipped_stalled'
       const stale = stalled ? [] : await rows<Assignment>(
         db,
         "SELECT * FROM graph_assignments WHERE graph_id=? AND status='pending' AND role IN ('plan','merge','execute') AND available_at<?",
         g.id,
         now - c.policy.ttl_ms
       )
+      if (stale.length) outcome = `expired:${stale.length}`
       for (const a of stale) {
         ops.push(sql(db, "UPDATE graph_assignments SET status='expired' WHERE id=?", a.id))
         if (a.node_id)
@@ -210,12 +226,14 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
           )
       }
     }
+    if (['revival', 'decomposition'].includes(job.kind) && g.status !== 'running') outcome = 'skipped_not_running'
     if (job.kind === 'revival' && g.status === 'running') {
       const busy = await sql(
         db,
         "SELECT 1 FROM graph_assignments WHERE graph_id=? AND status IN ('pending','running','review','grading','blocked','continuation','reconciling') LIMIT 1",
         g.id
       ).first()
+      if (busy) outcome = 'skipped_busy'
       if (!busy) {
         const paths = await rows(
           db,
@@ -223,6 +241,7 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
           g.id
         )
         if (paths.length) {
+          outcome = `planned:${paths.length}`
           const next = await assignment(db, g, 'plan', {
             task: 'Propose bounded alternatives that advance the graph goal. Use only active observations as action sources. Preserve user gates.',
             goal: g.body,
@@ -242,6 +261,7 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
          AND status IN ('pending','running','review','blocked','error','continuation') LIMIT 1`,
         g.id
       ).first()
+      if (busy) outcome = 'skipped_busy'
       if (!busy) {
         const milestones = await rows(
           db,
@@ -259,9 +279,10 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
           contextHash
         ).first()
         if (reviewed) {
-          await ops[0].run()
+          await db.batch([ops[0], record('skipped_unchanged')])
           continue
         }
+        outcome = 'review_queued'
         const next = await assignment(db, g, 'project', {
           operation: 'decomposition_review',
           review_context_hash: contextHash,
@@ -283,9 +304,10 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
       }
     }
     if (ops.length === 1) {
-      await ops[0].run()
+      await db.batch([ops[0], record(outcome)])
       continue
     }
+    ops.push(record(outcome))
     await commit(db, g, `maintenance_${job.kind}`, null, {}, ops)
   }
 }

@@ -222,6 +222,11 @@ export async function snapshot(db: D1Database, g: Graph, enabled = true, slim = 
     evaluations,
     proposals,
     waiting,
+    maintenance: await rows(
+      db,
+      'SELECT kind,next_at,last_run_at,last_outcome,last_trigger FROM graph_maintenance WHERE graph_id=? ORDER BY kind',
+      g.id
+    ),
     scheduler: {
       sampled_at: context.now,
       next_selection: (Number(context.budgets.allocations) + 1) % 5 === 0 ? 'lowest' : 'highest',

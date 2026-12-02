@@ -150,6 +150,13 @@ export interface GraphSnapshot extends GraphSummary {
       has_request?: boolean
     }
   >
+  maintenance?: {
+    kind: string
+    next_at: number
+    last_run_at: number | null
+    last_outcome: string | null
+    last_trigger: string | null
+  }[]
   proposals: { id: string; status: string; content: string; source_result_id: string }[]
   evidence: {
     node_id: string

@@ -127,7 +127,7 @@ export const graphHelp = {
     examples: ['Click a milestone to see its evidence and linked inbox tasks', 'Highlighted amber cards need your reply']
   },
   section_work: {
-    what: 'The work queue and history. Up next lists assignments by urgency (yours first); Activity is the event log.',
+    what: 'The work queue and history. Up next lists assignments by urgency (yours first); Activity shows the scheduled jobs (last run, next run, Run now) and the event log.',
     examples: ['Needs you: a blocked step waiting on a reply', 'Activity: dispatched, accepted, rejected events in order']
   }
 } satisfies Record<string, FieldHelp>

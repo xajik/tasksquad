@@ -10,6 +10,8 @@ import {
   type Rule
 } from './contracts.js'
 
+export const MAINTENANCE_KINDS: readonly string[] = ['cleanup', 'revival', 'decomposition', 'timeout']
+
 export interface Graph {
   id: string
   team_id: string
@@ -345,7 +347,7 @@ export async function create(db: D1Database, teamId: string, ownerId: string, da
       now
     ),
     sql(db, 'INSERT INTO graph_budgets(graph_id) VALUES(?)', g.id),
-    ...['cleanup', 'revival', 'decomposition', 'timeout'].map((k) =>
+    ...MAINTENANCE_KINDS.map((k) =>
       sql(
         db,
         'INSERT INTO graph_maintenance(graph_id,kind,next_at) VALUES(?,?,?)',

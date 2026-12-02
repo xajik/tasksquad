@@ -8,6 +8,7 @@ import {
 } from '@/lib/graph'
 import { Button } from '@/components/ui/button'
 import { GraphSection } from '@/components/GraphSection'
+import { GraphMaintenance } from '@/components/GraphMaintenance'
 import { type GraphView } from '@/lib/graphDashboard'
 
 import { workRank, pretty, stamp } from '@/lib/graphWork'
@@ -176,6 +177,9 @@ export function GraphWorkSection({
             Dispatch also checks agent availability, role isolation and budgets.
           </p>
         </div>
+      )}
+      {tab === 'activity' && (
+        <GraphMaintenance current={current} isMaintainer={isMaintainer} busy={busy} command={command} />
       )}
       {tab === 'activity' && (
         <ol className="divide-y">

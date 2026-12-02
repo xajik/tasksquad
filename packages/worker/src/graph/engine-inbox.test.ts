@@ -489,6 +489,24 @@ describe('graph inbox, review and access', () => {
     expect((await status(original.id)).status).toBe('cancelled')
   })
 
+  it('records each maintenance job run and lets a maintainer start one on demand', async () => {
+    const { g } = await fixture(false)
+    const job = (kind: string) => sql(db, 'SELECT * FROM graph_maintenance WHERE graph_id=? AND kind=?', g.id, kind)
+      .first<{ next_at: number; last_run_at: number | null; last_outcome: string | null; last_trigger: string | null }>()
+    await sql(db, 'UPDATE graph_maintenance SET next_at=0 WHERE graph_id=?', g.id).run()
+    await maintenance(env(), g.id)
+    expect(await job('cleanup')).toMatchObject({ last_outcome: 'nothing_to_do', last_trigger: 'schedule' })
+    const before = (await job('cleanup'))!
+    await run(db, g.id, 'run_maintenance', { kind: 'cleanup' })
+    expect(await job('cleanup')).toMatchObject({ next_at: 0, last_trigger: 'manual_pending' })
+    await maintenance(env(), g.id)
+    const after = (await job('cleanup'))!
+    expect(after.last_trigger).toBe('manual')
+    expect(after.last_run_at).toBeGreaterThanOrEqual(before.last_run_at!)
+    expect(after.next_at).toBeGreaterThan(Date.now())
+    await expect(run(db, g.id, 'run_maintenance', { kind: 'bogus' })).rejects.toThrow('Unknown maintenance job')
+  })
+
   it('keeps a continuation formatting repair at its original assignment queue position', async () => {
     const { g, agent } = await fixture(false)
     const original = await assignment(db, g, 'execute', { plan: {} })

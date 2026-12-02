@@ -1,6 +1,6 @@
 import { policy as normalize, type Policy } from '../contracts.js'
 import { isReview } from '../roles.js'
-import { assignment, commit, configuration, graph, json, rows, sql, type Assignment, type Data, type Result } from '../store.js'
+import { MAINTENANCE_KINDS, assignment, commit, configuration, graph, json, rows, sql, type Assignment, type Data, type Result } from '../store.js'
 import { annotate, resource } from '../mutations.js'
 import type { SemanticIndex } from '../dedup.js'
 import { consolidateDuplicates } from '../consolidate.js'
@@ -40,6 +40,18 @@ export async function run(
   }
   if (command === 'reindex') {
     await commit(db, g, 'reindex_requested', null, {}, [])
+    return
+  }
+  if (command === 'run_maintenance') {
+    const kind = String(body.kind)
+    if (!MAINTENANCE_KINDS.includes(kind)) throw new Error('Unknown maintenance job')
+    // The coordinator runs maintenance right after every command, so making the job due is enough.
+    await sql(
+      db,
+      "UPDATE graph_maintenance SET next_at=0,last_trigger='manual_pending' WHERE graph_id=? AND kind=?",
+      g.id,
+      kind
+    ).run()
     return
   }
   if (command === 'dismiss') {
