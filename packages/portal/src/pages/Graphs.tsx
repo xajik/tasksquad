@@ -101,10 +101,15 @@ export function Graphs({
   const generation = useRef(0),
     searchRef = useRef<HTMLInputElement>(null)
   const lastDetail = useRef('')
+  const inFlight = useRef(false)
   // `full` also reloads the graph list and agents; routine polls only need the snapshot.
   const refresh = useCallback(
-    async (full = true) => {
+    async (full = true, poll = false) => {
+      // A slow snapshot must be allowed to finish: overlapping polls would each supersede the
+      // previous one and the response would always be discarded as stale.
+      if (poll && inFlight.current) return
       const version = ++generation.current
+      inFlight.current = true
       try {
         const [list, ad, detail] = await Promise.all([
           full ? graphApi.list(teamId) : null,
@@ -125,7 +130,10 @@ export function Graphs({
       } catch (e) {
         if (version === generation.current) setError(errorText(e))
       } finally {
-        if (version === generation.current) setLoading(false)
+        if (version === generation.current) {
+          inFlight.current = false
+          setLoading(false)
+        }
       }
     },
     [teamId, graphId]
@@ -147,7 +155,7 @@ export function Graphs({
           () => {
             // Skip background tabs; reload the list and agents only occasionally.
             if (document.hidden) return
-            void refresh(++ticks % 10 === 0)
+            void refresh(++ticks % 10 === 0, true)
           },
           plan === 'pro' ? 2000 : 5000
         )
@@ -155,6 +163,7 @@ export function Graphs({
     return () => {
       clearInterval(timer)
       generation.current++
+      inFlight.current = false
     }
   }, [refresh, plan, live])
   useEffect(() => {
