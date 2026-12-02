@@ -105,7 +105,7 @@ export async function abandonAssignment(
     sql(
       db,
       `UPDATE graph_assignments SET status='cancelled',cancel_reason='abandoned'
-       WHERE graph_id=? AND status IN ('pending','running','review','blocked','error','continuation','reconciling')
+       WHERE graph_id=? AND status IN ('pending','running','review','blocked','error','continuation','reconciling','restoring')
        AND (id IN (${marks}) OR (role='repair' AND parent_id IN (${marks})))`,
       g.id,
       ...ids,

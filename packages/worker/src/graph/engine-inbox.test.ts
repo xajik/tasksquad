@@ -472,6 +472,23 @@ describe('graph inbox, review and access', () => {
     await expect(run(db, g.id, 'abandon', { assignment_id: review.id })).rejects.toThrow('blocked assignment')
   })
 
+  it('abandoning a blocked undo also cancels the restoring execution it was recovering', async () => {
+    const { g } = await fixture(false)
+    const node = nodeStatements(db, g, 'milestone', { title: 'Path', description: '', body: '' }, null)
+    await db.batch(node.statements)
+    const original = await assignment(db, g, 'execute', { plan: {} }, { node: node.id })
+    const undo = await assignment(db, g, 'undo', { plan: {} }, { parent: original.id })
+    await db.batch([
+      ...original.statements, ...undo.statements,
+      sql(db, "UPDATE graph_assignments SET status='restoring' WHERE id=?", original.id),
+      sql(db, "UPDATE graph_assignments SET status='blocked' WHERE id=?", undo.id)
+    ])
+    await run(db, g.id, 'abandon', { assignment_id: undo.id })
+    const status = async (id: string) => (await rows<Assignment>(db, 'SELECT * FROM graph_assignments WHERE id=?', id))[0]
+    expect((await status(undo.id)).status).toBe('cancelled')
+    expect((await status(original.id)).status).toBe('cancelled')
+  })
+
   it('keeps a continuation formatting repair at its original assignment queue position', async () => {
     const { g, agent } = await fixture(false)
     const original = await assignment(db, g, 'execute', { plan: {} })
