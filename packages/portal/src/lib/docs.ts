@@ -72,15 +72,18 @@ export function parseDocsTree(): DocNode[] {
         node = {
           name: part,
           path: parts.slice(0, index + 1).join('/'),
-          isFolder: !isLast,
-          children: isLast ? undefined : [],
-          metadata: isLast ? (data as DocMetadata) : undefined,
-          content: isLast ? body : undefined,
+          isFolder: true,
         };
         currentLevel.push(node);
       }
 
-      if (!isLast && node.children) {
+      // A page and its directory (graph.md and graph/) share one node, in either discovery order.
+      if (isLast) {
+        node.isFolder = false;
+        node.metadata = data as DocMetadata;
+        node.content = body;
+      } else {
+        node.children ??= [];
         currentLevel = node.children;
       }
     });

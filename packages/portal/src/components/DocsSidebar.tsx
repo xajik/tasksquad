@@ -27,9 +27,9 @@ function NavItem({ node, level }: NavItemProps) {
 
   const isActive = activePath === node.path;
 
-  if (node.isFolder) {
-    return (
-      <div className="space-y-1">
+  return (
+    <div className="space-y-1">
+      {node.isFolder ? (
         <button
           onClick={() => setIsOpen(!isOpen)}
           className="w-full flex items-center gap-2 px-2 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted/50 rounded-md transition-colors"
@@ -39,31 +39,25 @@ function NavItem({ node, level }: NavItemProps) {
           <Folder className="w-4 h-4 text-primary/70" />
           <span className="truncate">{node.name}</span>
         </button>
-        {isOpen && node.children && (
-          <div className="space-y-1">
-            {node.children.map((child) => (
-              <NavItem key={child.path} node={child} level={level + 1} />
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <Link
-      to={`/docs/${node.path}`}
-      className={cn(
-        "w-full flex items-center gap-2 px-2 py-1.5 text-sm font-medium rounded-md transition-colors",
-        isActive
-          ? "bg-primary/10 text-primary"
-          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+      ) : (
+        <Link
+          to={`/docs/${node.path}`}
+          className={cn(
+            "w-full flex items-center gap-2 px-2 py-1.5 text-sm font-medium rounded-md transition-colors",
+            isActive
+              ? "bg-primary/10 text-primary"
+              : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          )}
+          style={{ paddingLeft: `${level * 12 + 28}px` }}
+        >
+          <FileText className="w-4 h-4 opacity-70" />
+          <span className="truncate">{node.metadata?.title || node.name}</span>
+        </Link>
       )}
-      style={{ paddingLeft: `${level * 12 + 28}px` }}
-    >
-      <FileText className="w-4 h-4 opacity-70" />
-      <span className="truncate">{node.metadata?.title || node.name}</span>
-    </Link>
+      {isOpen && node.children?.map((child) => (
+        <NavItem key={child.path} node={child} level={level + 1} />
+      ))}
+    </div>
   );
 }
 

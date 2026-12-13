@@ -16,6 +16,7 @@ Select a topic from the sidebar to get started.
 - [Notes](/docs/concepts/notes)
 - [Conveyor](/docs/concepts/conveyor)
 - [Planner](/docs/concepts/planner)
+- [Graph](/docs/graph)
 - [Analytics](/docs/concepts/analytics)
 - [Lifecycle Hooks](/docs/concepts/hooks)
 - [Supervisor](/docs/concepts/supervisor)
