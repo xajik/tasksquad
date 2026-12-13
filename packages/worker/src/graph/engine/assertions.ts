@@ -48,6 +48,9 @@ export async function assertPublishableEvidence(db: D1Database, graphId: string,
       ).first())
     )
       throw new Error('Evidence requires a supplied graph resource')
+    // Agents never see the policy's freshness window, so a longer claimed validity is capped, not refused.
+    if (Number(e.expires_at) > Number(e.observed_at) + freshnessMs)
+      e.expires_at = Number(e.observed_at) + freshnessMs
     if (
       Number(e.observed_at) > now + 60_000 ||
       Number(e.expires_at) <= Number(e.observed_at) ||

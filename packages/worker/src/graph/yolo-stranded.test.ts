@@ -63,6 +63,62 @@ describe('yolo graphs never wait on a blocked step', () => {
   })
 })
 
+describe('yolo acceptance', () => {
+  const completeWith = (ref: string, observed: number, expires: number) =>
+    JSON.stringify({
+      outcome: 'complete',
+      title: 'Measured',
+      description: '',
+      body: 'Observation',
+      evidence: [{ id: crypto.randomUUID(), predicate: 'verified', value: 'true', scope: 'test', observed_at: observed, expires_at: expires, resource_id: ref }],
+      actual_cost: 0
+    })
+
+  it('caps a validity window longer than the freshness policy instead of refusing the result', async () => {
+    const { g, agent, ref, assignmentId } = await preparedExecution('yolo')
+    const observed = Date.now()
+    await deliver(g.id, agent, completeWith(ref, observed, observed + 7 * 86_400_000))
+    await tick(env(), g.id)
+    expect((await rows<Assignment>(db, 'SELECT * FROM graph_assignments WHERE id=?', assignmentId))[0].status).toBe('accepted')
+    const stored = await rows<{ expires_at: number }>(db, 'SELECT expires_at FROM graph_evidence WHERE graph_id=?', g.id)
+    expect(stored).toEqual([{ expires_at: observed + 86_400_000 }])
+  })
+
+  // Evidence observed in the future cannot be published, so acceptance fails after the reply parsed fine.
+  const future = () => Date.now() + 10 * 60_000
+  const resultOf = async (assignmentId: string) =>
+    (await rows<{ id: string; status: string; parsed: string }>(
+      db,
+      'SELECT r.id,r.status,r.parsed FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id WHERE t.assignment_id=?',
+      assignmentId
+    ))[0]
+
+  it('asks for a repair when a result still cannot be accepted', async () => {
+    const { g, agent, ref, assignmentId } = await preparedExecution('yolo')
+    await deliver(g.id, agent, completeWith(ref, future(), future() + 60_000))
+    await tick(env(), g.id)
+    expect((await resultOf(assignmentId)).status).toBe('invalid')
+    expect(await rows(db, "SELECT * FROM graph_assignments WHERE parent_id=? AND role='repair'", assignmentId)).toHaveLength(1)
+  })
+
+  it('accepts a held result once acceptance can succeed', async () => {
+    const { g, agent, ref, assignmentId } = await preparedExecution('yolo')
+    await deliver(g.id, agent, completeWith(ref, future(), future() + 60_000))
+    const { processResults } = await import('./engine.js')
+    const { graph } = await import('./store.js')
+    await processResults(db, await graph(db, g.id))
+    const held = await resultOf(assignmentId)
+    expect(held.status).toBe('review')
+    // The cause goes away (as with a deploy that fixes the check); the next tick accepts without anyone reviewing.
+    const parsed = JSON.parse(held.parsed)
+    parsed.evidence[0].observed_at = Date.now()
+    parsed.evidence[0].expires_at = Date.now() + 60_000
+    await sql(db, 'UPDATE graph_results SET parsed=? WHERE id=?', JSON.stringify(parsed), held.id).run()
+    await tick(env(), g.id)
+    expect((await rows<Assignment>(db, 'SELECT * FROM graph_assignments WHERE id=?', assignmentId))[0].status).toBe('accepted')
+  })
+})
+
 describe('evidence times', () => {
   it('reads epoch seconds as milliseconds so restoration predicates can verify', () => {
     const seconds = Math.floor(Date.now() / 1000)

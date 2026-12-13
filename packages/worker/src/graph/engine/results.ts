@@ -83,6 +83,34 @@ export async function revalidateReviews(db: D1Database, g: Graph): Promise<void>
   }
 }
 
+/** In yolo mode nobody reviews a result whose acceptance failed, so it would sit in 'review' forever and hold
+ * its step open. Retry acceptance once (the failure may since have been fixed); if it still fails, treat it like
+ * an unparseable reply: ask for a repair, or for a repair that cannot be accepted, leave its step in 'error' so
+ * maintenance abandons the chain and replans. */
+export async function retryYoloAcceptance(db: D1Database, g: Graph, semantic?: SemanticIndex): Promise<void> {
+  const { policy } = await configuration(db, g)
+  if (policy.review !== 'yolo') return
+  const planErrors = Object.values(planValidationErrors).map((message) => String(new Error(message)))
+  const waiting = await rows<Result>(
+    db,
+    `SELECT r.* FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id
+     JOIN graph_assignments a ON a.id=t.assignment_id
+     WHERE a.graph_id=? AND r.status='review' AND r.parsed IS NOT NULL AND r.validation_error IS NOT NULL
+       AND a.role!='continue' AND r.validation_error NOT IN (?,?,?)
+     ORDER BY r.created_at,r.id`,
+    g.id,
+    ...planErrors
+  )
+  for (const r of waiting) {
+    try {
+      await accept(db, g, r, [], semantic)
+    } catch (e) {
+      const { a, t } = await resolve(db, r)
+      await invalidateResult(db, g, r, a, t, e)
+    }
+  }
+}
+
 export async function processResults(db: D1Database, g: Graph, semantic?: SemanticIndex): Promise<void> {
   const pending = await rows<Result>(
     db,
