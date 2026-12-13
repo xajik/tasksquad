@@ -54,7 +54,8 @@ export async function abandonAssignment(
   db: D1Database,
   g: Graph,
   assignmentId: string,
-  userId?: string
+  userId?: string,
+  auto = false
 ): Promise<void> {
   const a = await sql(
     db,
@@ -146,10 +147,38 @@ export async function abandonAssignment(
     g,
     'assignment_abandoned',
     a.id,
-    { role: root.role, original: root.id, cancelled: ids, side_effects_verified: false, user_id: userId ?? null },
+    { role: root.role, original: root.id, cancelled: ids, side_effects_verified: false, user_id: userId ?? null, auto },
     ops
   )
   await syncInboxStatus(db, g)
+}
+
+/** In yolo mode nobody answers a blocked step: its task is done and the inbox never asks for a reply, so a
+ * blocked execution, undo, reconcile or continuation would hold the graph forever (revival waits for it).
+ * Abandon each such chain once nothing in it is still running; that deactivates its target node, and revival
+ * then plans a new path with the chain's results (see `priorResults`). */
+export async function abandonStranded(db: D1Database, g: Graph): Promise<number> {
+  const stranded = await rows<{ id: string }>(
+    db,
+    `SELECT a.id FROM graph_assignments a WHERE a.graph_id=? AND a.status IN ('blocked','error')
+     AND a.role IN ('execute','undo','reconcile','continue')
+     AND NOT EXISTS(SELECT 1 FROM graph_attempts t WHERE t.assignment_id=a.id AND t.status IN ('pending','running'))
+     AND NOT EXISTS(SELECT 1 FROM graph_assignments c WHERE c.parent_id=a.id
+       AND c.status IN ('pending','running','review','grading','continuation','reconciling','restoring'))
+     ORDER BY a.created_at DESC,a.id DESC`,
+    g.id
+  )
+  let abandoned = 0
+  for (const { id } of stranded) {
+    // Abandoning a child also cancels its ancestors, so later rows may already be closed.
+    try {
+      await abandonAssignment(db, g, id, undefined, true)
+      abandoned++
+    } catch {
+      continue
+    }
+  }
+  return abandoned
 }
 
 export async function dismissStale(db: D1Database, g: Graph): Promise<number> {

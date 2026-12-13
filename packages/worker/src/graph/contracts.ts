@@ -171,7 +171,21 @@ export function parseResult(role: keyof typeof templates, raw: string, review?: 
     if (!blocked) throw new Error('needs_input is only valid with a blocked outcome')
     checkApprovalRequest(result.needs_input)
   }
+  normalizeEvidenceTimes(result.evidence)
   return result
+}
+
+/** Anything below this is epoch seconds: 1e11 ms is 1973, 1e11 s is the year 5138. */
+const EPOCH_SECONDS_LIMIT = 1e11
+
+/** Agents often report evidence times in epoch seconds. Every freshness check compares them with
+ * `Date.now()`, so seconds would read as long expired and no predicate could ever verify. */
+export function normalizeEvidenceTimes(evidence: unknown): void {
+  if (!Array.isArray(evidence)) return
+  for (const item of evidence as Record<string, unknown>[])
+    for (const key of ['observed_at', 'expires_at'])
+      if (typeof item?.[key] === 'number' && item[key] > 0 && item[key] < EPOCH_SECONDS_LIMIT)
+        item[key] = item[key] * 1000
 }
 
 /** Cross-field rules the closed schema cannot express. */

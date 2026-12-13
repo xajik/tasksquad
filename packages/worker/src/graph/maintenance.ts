@@ -13,6 +13,20 @@ import {
 import { retryDelay } from './engine.js'
 import { hash } from './contracts.js'
 import { planContext } from './engine/shared.js'
+import { abandonStranded } from './engine/owner.js'
+
+/** What the steps that tried to reach a deactivated node reported (newest first), so a replan builds on
+ * the previous run instead of repeating it: execution and recovery results reached through the node's own
+ * assignments or the action edges that target it. */
+const PRIOR_RESULTS = `(SELECT json_group_array(json(x)) FROM (
+  SELECT json_object('role',a.role,'outcome',json_extract(r.parsed,'$.outcome'),
+    'decision',json_extract(r.parsed,'$.decision'),'restored',json_extract(r.parsed,'$.restored'),
+    'title',json_extract(r.parsed,'$.title'),'description',json_extract(r.parsed,'$.description'),
+    'body',substr(json_extract(r.parsed,'$.body'),1,800)) AS x
+  FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id JOIN graph_assignments a ON a.id=t.assignment_id
+  WHERE a.graph_id=n.graph_id AND r.status='accepted' AND a.role IN ('execute','undo','reconcile','continue')
+    AND (a.node_id=n.id OR a.edge_id IN (SELECT e.id FROM graph_edges e WHERE e.to_id=n.id))
+  ORDER BY r.accepted_at DESC LIMIT 3))`
 
 export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promise<void> {
   const db = env.DB,
@@ -166,6 +180,9 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
       sql(db, "UPDATE graph_maintenance SET next_at=MIN(next_at,?) WHERE graph_id=? AND kind='revival'", now, g.id)
     ])
   }
+  // Yolo has no owner to answer a blocked step: close stranded chains and replan right away.
+  if (g.status === 'running' && c.policy.review === 'yolo' && (await abandonStranded(db, g)))
+    await sql(db, "UPDATE graph_maintenance SET next_at=MIN(next_at,?) WHERE graph_id=? AND kind='revival'", now, g.id).run()
   const jobs = await rows<{ kind: string; last_trigger: string | null }>(
     db,
     'SELECT kind,last_trigger FROM graph_maintenance WHERE graph_id=? AND next_at<=?',
@@ -235,15 +252,19 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
       ).first()
       if (busy) outcome = 'skipped_busy'
       if (!busy) {
-        const paths = await rows(
-          db,
-          `SELECT n.id,n.title,n.description,n.body,s.reason FROM graph_nodes n JOIN graph_node_states s ON s.id=(SELECT MAX(id) FROM graph_node_states WHERE node_id=n.id) WHERE n.graph_id=? AND s.state='deactivated' `,
-          g.id
-        )
+        const paths = (
+          await rows<{ prior_results: string | null }>(
+            db,
+            `SELECT n.id,n.title,n.description,n.body,s.reason,${PRIOR_RESULTS} AS prior_results
+             FROM graph_nodes n JOIN graph_node_states s ON s.id=(SELECT MAX(id) FROM graph_node_states WHERE node_id=n.id)
+             WHERE n.graph_id=? AND s.state='deactivated' `,
+            g.id
+          )
+        ).map(({ prior_results, ...path }) => ({ ...path, prior_results: JSON.parse(prior_results ?? '[]') }))
         if (paths.length) {
           outcome = `planned:${paths.length}`
           const next = await assignment(db, g, 'plan', {
-            task: 'Propose bounded alternatives that advance the graph goal. Use only active observations as action sources. Preserve user gates.',
+            task: 'Propose bounded alternatives that advance the graph goal. Use only active observations as action sources. Preserve user gates. Each path lists prior_results from the run that tried it: do not repeat an approach that already failed; address the reported cause or take a different route.',
             goal: g.body,
             success_rule: c.rule,
             paths,
