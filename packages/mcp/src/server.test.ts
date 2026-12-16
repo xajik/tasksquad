@@ -62,6 +62,19 @@ describe('TaskSquad MCP server', () => {
     expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]!.body)).scheduled_at).toBe(Date.parse('2026-10-12T09:00:00Z'))
   })
 
+  it('passes bundled files through for skills and refuses them for other kinds', async () => {
+    const fetchImpl = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => Response.json({ id: 's1' }))
+    const client = await connect(fetchImpl)
+    const files = [{ path: 'scripts/run.sh', content: '#!/bin/sh', executable: true }]
+    const args = { team_id: 't1', name: 'deploy', description: '', content: 'body', files }
+    const refused = await client.callTool({ name: 'create_library_item', arguments: { ...args, kind: 'commands' } })
+    expect(refused.isError).toBe(true)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    await client.callTool({ name: 'create_library_item', arguments: { ...args, kind: 'skills' } })
+    expect(fetchImpl.mock.calls[0]![0]).toBe('https://api.test/teams/t1/skills')
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]!.body)).files).toEqual(files)
+  })
+
   it('reports an expired TaskSquad token as a reconnect instruction with an auth challenge', async () => {
     const client = await connect(vi.fn(async () => Response.json({ error: 'token_expired' }, { status: 401 })))
     const result = await client.callTool({ name: 'whoami', arguments: {} })

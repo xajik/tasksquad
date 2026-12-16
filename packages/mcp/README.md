@@ -43,7 +43,7 @@ portal  ── Firebase sign-in → POST api /mobile/authorization/codes → <or
 | Tasks (inbox) | `list_tasks`, `get_task`, `create_task`, `reply_to_task`, `edit_scheduled_message`, `delete_scheduled_message`, `close_task`, `forward_task`, `grade_task`, `grade_message`, `update_task_settings`, `get_message_transcript`, `get_message_attachment` |
 | Conveyors | `list_conveyors`, `create_conveyor`, `update_conveyor`, `pause_conveyor`, `list_conveyor_tasks` |
 | Notes | `list_notes`, `get_note`, `create_note`, `update_note`, `archive_note`, `add_note_comment`, `convert_note_to_task`, `critique_note` |
-| Library | `list_library`, `get_library_item`, `create_library_item`, `update_library_item` (`kind`: skills / sub-agents / commands) |
+| Library | `list_library`, `get_library_item`, `create_library_item`, `update_library_item` (`kind`: skills / sub-agents / commands; skills can bundle `files`) |
 | Memory | `list_memory`, `get_memory`, `list_memory_rollups`, `list_tags` |
 | Planners | `list_planners`, `get_planner`, `create_planner`, `update_planner` |
 | Portals / terminal | `list_portals`, `get_portal`, `open_portal`, `close_portal`, `read_live_terminal`, `send_terminal_input` |
