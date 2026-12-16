@@ -2,6 +2,15 @@ import { ulid } from 'ulidx'
 import { json, err } from '../auth.js'
 import type { Env, AuthContext, DaemonContext } from '../types.js'
 import { requireMember, requireMaintainer, contentEtag, validResourceName, INVALID_NAME, MAINTAINER_REQUIRED } from './helpers.js'
+import { parseSkillFiles, encodeSkillFiles, withFiles } from '../skill-files.js'
+
+// Reads the optional files of a request body. Omitted files mean "leave them as they
+// are", so clients that only know about content never wipe a skill's scripts.
+async function readFiles(input: unknown): Promise<{ json: string; etag: string } | null | Response> {
+  if (input === undefined) return null
+  const parsed = parseSkillFiles(input)
+  return 'error' in parsed ? err(parsed.error, 400) : encodeSkillFiles(parsed.files)
+}
 
 // ─── Skills ──────────────────────────────────────────────────────────────────
 
@@ -13,7 +22,7 @@ export async function list(req: Request, env: Env, _ctx: unknown, auth: AuthCont
 
   const rows = await env.DB
     .prepare(`
-      SELECT id, team_id, name, description, author_id, etag, is_default, auto_install, created_at, updated_at
+      SELECT id, team_id, name, description, author_id, etag, files_etag, json_array_length(files) AS file_count, is_default, auto_install, created_at, updated_at
       FROM skills
       WHERE team_id = ? OR is_default = 1
       ORDER BY is_default ASC, name ASC
@@ -30,10 +39,12 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
 
   if (!(await requireMember(env.DB, teamId, auth.userId))) return err('not_found', 404)
 
-  const body = await req.json<{ name: string; description: string; content: string; auto_install?: boolean }>()
+  const body = await req.json<{ name: string; description: string; content: string; auto_install?: boolean; files?: unknown }>()
   const { name, description, content, auto_install } = body
   if (!name || !content) return err('missing_fields', 400)
   if (!validResourceName(name)) return err(INVALID_NAME, 400)
+  const files = await readFiles(body.files)
+  if (files instanceof Response) return files
 
   const now = Date.now()
   const etag = await contentEtag(content)
@@ -58,12 +69,14 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
           content = ?,
           author_id = ?,
           etag = ?,
+          files = coalesce(?, files),
+          files_etag = coalesce(?, files_etag),
           auto_install = ?,
           version = version + 1,
           updated_at = ?
         WHERE id = ?
       `)
-      .bind(description ?? '', content, auth.userId, etag, autoInstallVal, now, existing.id)
+      .bind(description ?? '', content, auth.userId, etag, files?.json ?? null, files?.etag ?? null, autoInstallVal, now, existing.id)
       .run()
     return json({ id: existing.id, name, etag, version: existing.version + 1 }, 200)
   }
@@ -72,10 +85,10 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
   const id = ulid()
   await env.DB
     .prepare(`
-      INSERT INTO skills (id, team_id, name, description, content, author_id, etag, is_default, auto_install, version, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?, ?)
+      INSERT INTO skills (id, team_id, name, description, content, author_id, etag, is_default, auto_install, version, created_at, updated_at, files, files_etag)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?, ?, ?, ?)
     `)
-    .bind(id, teamId, name, description ?? '', content, auth.userId, etag, autoInstallVal, now, now)
+    .bind(id, teamId, name, description ?? '', content, auth.userId, etag, autoInstallVal, now, now, files?.json ?? '[]', files?.etag ?? '')
     .run()
 
   return json({ id, name, etag, version: 1 }, 201)
@@ -95,7 +108,7 @@ export async function get(req: Request, env: Env, _ctx: unknown, auth: AuthConte
     .first()
 
   if (!skill) return err('not_found', 404)
-  return json(skill)
+  return json(withFiles(skill))
 }
 
 export async function update(req: Request, env: Env, _ctx: unknown, auth: AuthContext): Promise<Response> {
@@ -114,11 +127,13 @@ export async function update(req: Request, env: Env, _ctx: unknown, auth: AuthCo
   if (existing.is_default) return err('cannot_modify_default', 403)
   if (existing.team_id !== teamId) return err('not_found', 404)
 
-  const body = await req.json<{ name?: string; description?: string; content?: string; auto_install?: boolean }>()
+  const body = await req.json<{ name?: string; description?: string; content?: string; auto_install?: boolean; files?: unknown }>()
   if (body.name !== undefined && !validResourceName(body.name)) return err(INVALID_NAME, 400)
   if ((existing.auto_install || body.auto_install) && !(await requireMaintainer(env.DB, teamId, auth.userId))) {
     return err(MAINTAINER_REQUIRED, 403)
   }
+  const files = await readFiles(body.files)
+  if (files instanceof Response) return files
   const now = Date.now()
 
   let etag: string | undefined
@@ -133,6 +148,8 @@ export async function update(req: Request, env: Env, _ctx: unknown, auth: AuthCo
           description  = coalesce(?, description),
           content      = coalesce(?, content),
           etag         = coalesce(?, etag),
+          files        = coalesce(?, files),
+          files_etag   = coalesce(?, files_etag),
           auto_install = coalesce(?, auto_install),
           version      = CASE WHEN ? IS NOT NULL THEN version + 1 ELSE version END,
           updated_at   = ?
@@ -143,8 +160,10 @@ export async function update(req: Request, env: Env, _ctx: unknown, auth: AuthCo
       body.description ?? null,
       body.content ?? null,
       etag ?? null,
+      files?.json ?? null,
+      files?.etag ?? null,
       body.auto_install !== undefined ? (body.auto_install ? 1 : 0) : null,
-      body.content ?? null, // drives version increment — only bumps when content changes
+      body.content ?? files?.json ?? null, // drives version increment — only bumps when content or files change
       now,
       skillId,
     )
@@ -196,7 +215,7 @@ export async function userSkills(req: Request, env: Env, _ctx: unknown, auth: Au
 
   const rows = await env.DB
     .prepare(`
-      SELECT id, team_id, name, description, author_id, etag, is_default, auto_install, created_at, updated_at
+      SELECT id, team_id, name, description, author_id, etag, files_etag, json_array_length(files) AS file_count, is_default, auto_install, created_at, updated_at
       FROM skills AS resource
       WHERE (team_id = ? AND auto_install = 1)
          OR (is_default = 1 AND NOT EXISTS (
@@ -224,7 +243,7 @@ export async function daemonSkillGet(req: Request, env: Env, _ctx: unknown, auth
   const skill = await env.DB
     .prepare('SELECT * FROM skills WHERE id = ?')
     .bind(skillId)
-    .first<Record<string, unknown> & { team_id: string | null; is_default: number; etag: string }>()
+    .first<Record<string, unknown> & { team_id: string | null; is_default: number; etag: string; files_etag: string }>()
 
   if (!skill) return err('not_found', 404)
 
@@ -236,23 +255,25 @@ export async function daemonSkillGet(req: Request, env: Env, _ctx: unknown, auth
 
   // Conditional GET: return 304 if client already has the current version
   const ifNoneMatch = req.headers.get('If-None-Match')
-  if (ifNoneMatch && ifNoneMatch === skill.etag) {
+  if (ifNoneMatch && ifNoneMatch === skill.etag + skill.files_etag) {
     return new Response(null, { status: 304 })
   }
 
-  return json(skill)
+  return json(withFiles(skill))
 }
 
 // ─── Daemon upsert ─────────────────────────────────────────────────────────────
 
 
 export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon: DaemonContext): Promise<Response> {
-  const body = await req.json<{ name: string; description?: string; content: string }>()
+  const body = await req.json<{ name: string; description?: string; content: string; files?: unknown }>()
   const { name, description, content } = body
 
   if (!name || !content) return err('missing_fields', 400)
   if (!name.startsWith('tsq-')) return err('name_must_start_with_tsq', 400)
   if (!validResourceName(name)) return err(INVALID_NAME, 400)
+  const files = await readFiles(body.files)
+  if (files instanceof Response) return files
 
   const { teamId, agentId } = daemon
   const now = Date.now()
@@ -274,11 +295,13 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
           description = ?,
           content     = ?,
           etag        = ?,
+          files       = coalesce(?, files),
+          files_etag  = coalesce(?, files_etag),
           version     = version + 1,
           updated_at  = ?
         WHERE id = ?
       `)
-      .bind(description ?? '', content, etag, now, existing.id)
+      .bind(description ?? '', content, etag, files?.json ?? null, files?.etag ?? null, now, existing.id)
       .run()
     return json({ id: existing.id, name, etag, version: existing.version + 1, agent_id: agentId }, 200)
   }
@@ -295,10 +318,10 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
   const id = ulid()
   await env.DB
     .prepare(`
-      INSERT INTO skills (id, team_id, name, description, content, author_id, etag, is_default, auto_install, version, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, NULL, ?, 0, 0, 1, ?, ?)
+      INSERT INTO skills (id, team_id, name, description, content, author_id, etag, is_default, auto_install, version, created_at, updated_at, files, files_etag)
+      VALUES (?, ?, ?, ?, ?, NULL, ?, 0, 0, 1, ?, ?, ?, ?)
     `)
-    .bind(id, teamId, finalName, description ?? '', content, etag, now, now)
+    .bind(id, teamId, finalName, description ?? '', content, etag, now, now, files?.json ?? '[]', files?.etag ?? '')
     .run()
 
   return json({ id, name: finalName, etag, version: 1, agent_id: agentId }, 201)

@@ -1,0 +1,111 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { Miniflare } from 'miniflare'
+import { readFileSync } from 'node:fs'
+import * as skills from './skills.js'
+import { contentEtag } from './helpers.js'
+import { parseSkillFiles, type SkillFile } from '../skill-files.js'
+import type { AuthContext, DaemonContext, Env } from '../types.js'
+
+const file = (path: string, content = 'x'): SkillFile => ({ path, content, encoding: 'utf8', executable: false })
+
+describe('parseSkillFiles', () => {
+  it('accepts nested paths and sorts them', () => {
+    const parsed = parseSkillFiles([{ path: 'scripts/pkg/__init__.py', content: '' }, { path: 'agents/openai.yaml', content: 'a', executable: true }])
+    expect(parsed).toEqual({ files: [
+      { path: 'agents/openai.yaml', content: 'a', encoding: 'utf8', executable: true },
+      { path: 'scripts/pkg/__init__.py', content: '', encoding: 'utf8', executable: false },
+    ] })
+  })
+
+  it.each(['', '/etc/passwd', '../x', 'a/../b', 'a//b', 'a/', '.git/config', 'a\\b', 'SKILL.md', 'sub/skill.md', 'a\n', 'a/b/c/d/e/f/g/h/i', 'a'.repeat(101)])(
+    'rejects path %j', path => expect(parseSkillFiles([file(path)])).toHaveProperty('error'))
+
+  it.each([
+    ['a non-array', {}],
+    ['a null entry', [null]],
+    ['missing content', [{ path: 'a' }]],
+    ['an unknown encoding', [{ path: 'a', content: 'x', encoding: 'hex' }]],
+    ['bad base64', [{ path: 'a', content: 'x', encoding: 'base64' }]],
+    ['paths differing only by case', [file('a/B'), file('A/b')]],
+    ['a file where a folder is needed', [file('a'), file('a/b')]],
+    ['too many files', Array.from({ length: 101 }, (_, i) => file(`f${i}`))],
+    ['more than 1 MB', [file('a', 'x'.repeat(1024 * 1024))]],
+  ])('rejects %s', (_, input) => expect(parseSkillFiles(input)).toHaveProperty('error'))
+})
+
+describe('skill files in D1', () => {
+  let mf: Miniflare
+  let env: Env
+  const auth: AuthContext = { uid: 'u', email: 'u@example.com', userId: 'u1', plan: 'free' }
+  const daemon: DaemonContext = { teamId: 't1', agentId: 'a1', userId: 'u1', tokenId: '' }
+  const call = (path: string, method = 'GET', body?: unknown, headers?: Record<string, string>) =>
+    new Request(`https://api.example.com${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+  const read = async (id: string) =>
+    (await skills.get(call(`/teams/t1/skills/${id}`), env, {}, auth)).json() as Promise<{ version: number; content: string; etag: string; files_etag: string; files: SkillFile[] }>
+  const create = async (body: unknown) => {
+    const res = await skills.create(call('/teams/t1/skills', 'POST', body), env, {}, auth)
+    return { status: res.status, ...(await res.json() as { id: string }) }
+  }
+
+  beforeAll(async () => {
+    mf = new Miniflare({ modules: true, script: 'export default {}', d1Databases: ['DB'] })
+    const db = await mf.getD1Database('DB')
+    env = { DB: db } as unknown as Env
+    const migrations = ['0022_skills', '0023_skills_version', '0068_skill_files'].map(f => readFileSync(`migrations/${f}.sql`, 'utf8')).join('\n')
+    const schema = `CREATE TABLE teams (id TEXT PRIMARY KEY); CREATE TABLE users (id TEXT PRIMARY KEY);
+      CREATE TABLE agents (id TEXT, team_id TEXT); CREATE TABLE team_members (team_id TEXT, user_id TEXT, role TEXT);
+      INSERT INTO teams VALUES ('t1'); INSERT INTO users VALUES ('u1'); INSERT INTO agents VALUES ('a1', 't1');
+      INSERT INTO team_members VALUES ('t1', 'u1', 'owner');`
+    for (const statement of (schema + migrations).replace(/--.*/g, '').split(';')) if (statement.trim()) await db.prepare(statement).run()
+  })
+  beforeEach(async () => { await env.DB.prepare('DELETE FROM skills').run() })
+  afterAll(() => mf.dispose())
+
+  it('stores files and serves them to members and daemons', async () => {
+    const { id, status } = await create({ name: 'deploy', content: 'body', auto_install: true, files: [file('scripts/run.sh')] })
+    expect(status).toBe(201)
+    const skill = await read(id)
+    expect(skill.files).toEqual([file('scripts/run.sh')])
+    // Installed daemons verify SKILL.md on disk against etag, so files must not affect it.
+    expect(skill.etag).toBe(await contentEtag('body'))
+    expect(skill.files_etag).not.toBe('')
+
+    const list = await (await skills.userSkills(call('/daemon/user/skills?agent_id=a1'), env, {}, auth)).json() as { skills: Record<string, unknown>[] }
+    expect(list.skills[0]).toMatchObject({ files_etag: skill.files_etag, file_count: 1 })
+    expect(list.skills[0]).not.toHaveProperty('files')
+
+    const fetched = await skills.daemonSkillGet(call(`/daemon/skills/${id}`), env, {}, auth)
+    expect(await fetched.json()).toMatchObject({ files: skill.files })
+    const stale = await skills.daemonSkillGet(call(`/daemon/skills/${id}`, 'GET', undefined, { 'If-None-Match': skill.etag }), env, {}, auth)
+    expect(stale.status).toBe(200)
+  })
+
+  it('keeps files when a client omits them and replaces them when given', async () => {
+    const { id } = await create({ name: 'tsq-deploy', content: 'v1', files: [file('a'), file('b')] })
+    const before = await read(id)
+
+    await create({ name: 'tsq-deploy', content: 'v2' })
+    await skills.update(call(`/teams/t1/skills/${id}`, 'PUT', { content: 'v3' }), env, {}, auth)
+    await skills.daemonUpsert(call('/daemon/skills', 'POST', { name: 'tsq-deploy', content: 'v4' }), env, {}, daemon)
+    expect(await read(id)).toMatchObject({ content: 'v4', files: before.files, files_etag: before.files_etag, version: 4 })
+
+    await skills.update(call(`/teams/t1/skills/${id}`, 'PUT', { files: [file('c')] }), env, {}, auth)
+    expect(await read(id)).toMatchObject({ content: 'v4', files: [file('c')], version: 5 })
+
+    await skills.update(call(`/teams/t1/skills/${id}`, 'PUT', { files: [] }), env, {}, auth)
+    expect(await read(id)).toMatchObject({ files: [], files_etag: '' })
+  })
+
+  it('rejects an invalid bundle without changing the skill', async () => {
+    const { id } = await create({ name: 'deploy', content: 'body' })
+    const res = await skills.update(call(`/teams/t1/skills/${id}`, 'PUT', { content: 'new', files: [file('../x')] }), env, {}, auth)
+    expect(res.status).toBe(400)
+    expect(await read(id)).toMatchObject({ content: 'body', files: [], version: 1 })
+  })
+
+  it('accepts files from a daemon', async () => {
+    const res = await skills.daemonUpsert(call('/daemon/skills', 'POST', { name: 'tsq-learned', content: 'c', files: [file('scripts/x.py')] }), env, {}, daemon)
+    expect(res.status).toBe(201)
+    expect((await read((await res.json() as { id: string }).id)).files).toEqual([file('scripts/x.py')])
+  })
+})
