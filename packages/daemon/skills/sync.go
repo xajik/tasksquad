@@ -80,6 +80,7 @@ func syncAgentSkills(cfg *config.Config, token, agentID, workDir string) {
 
 	raw, _ := resp["skills"].([]any)
 	lock := loadLock(workDir)
+	manifest := loadManifest(workDir)
 	serverNames := map[string]bool{}
 	installed, removed := 0, 0
 
@@ -106,7 +107,8 @@ func syncAgentSkills(cfg *config.Config, token, agentID, workDir string) {
 		// Same version as the server and every local copy is untouched: nothing to do.
 		// Anything else (new skill, new etag, locally edited or missing copy) is
 		// re-fetched so the server version overwrites the machine's.
-		if lock[skill.Name] == skill.Etag && inSync(workDir, skill.Name, skill.Etag) {
+		if lock[skill.Name] == skill.Etag && inSync(workDir, skill.Name, skill.Etag) &&
+			filesInSync(workDir, skill.Name, skill.FilesEtag, manifest) {
 			continue
 		}
 
@@ -130,6 +132,8 @@ func syncAgentSkills(cfg *config.Config, token, agentID, workDir string) {
 			if e, ok := full["etag"].(string); ok && e != "" {
 				skill.Etag = e
 			}
+			skill.FilesEtag, _ = full["files_etag"].(string)
+			skill.Files = full["files"]
 		}
 
 		if skill.Content == "" {
@@ -137,8 +141,17 @@ func syncAgentSkills(cfg *config.Config, token, agentID, workDir string) {
 			continue
 		}
 
+		files, err := parseFiles(skill.Files)
+		if err != nil {
+			logger.Error(fmt.Sprintf("[skills] Skipping %q — %v", skill.Name, err))
+			continue
+		}
 		if err := installSkill(workDir, skill, lock); err != nil {
 			logger.Error(fmt.Sprintf("[skills] Failed to install %q: %v", skill.Name, err))
+			continue
+		}
+		if err := installFiles(workDir, skill.Name, skill.FilesEtag, files, manifest); err != nil {
+			logger.Error(fmt.Sprintf("[skills] Failed to install files of %q: %v", skill.Name, err))
 			continue
 		}
 		logger.Info(fmt.Sprintf("[skills] Installed %q v%d → %s", skill.Name, skill.Version, workDir))
@@ -148,6 +161,7 @@ func syncAgentSkills(cfg *config.Config, token, agentID, workDir string) {
 	// Remove skills that were deleted on the server.
 	for name := range lock {
 		if !serverNames[name] {
+			removeFiles(workDir, name, manifest)
 			removeSkill(workDir, name)
 			delete(lock, name)
 			logger.Info(fmt.Sprintf("[skills] Removed %q from %s (deleted on server)", name, workDir))
@@ -156,6 +170,7 @@ func syncAgentSkills(cfg *config.Config, token, agentID, workDir string) {
 	}
 
 	saveLock(workDir, lock)
+	saveManifest(workDir, manifest)
 
 	// The server's skill list does not always include the default close-step skills.
 	// Top them up locally so they exist before a session is ever closed.
