@@ -7,6 +7,8 @@
 //   - StartSync (sync.go) polls the server hourly and installs auto_install /
 //     default skills into each agent's work directory.
 //   - installSkill / removeSkill (install.go) manage on-disk files and symlinks.
+//   - installFiles / removeFiles (files.go) manage scripts and other files bundled
+//     next to SKILL.md.
 package skills
 
 // AgentRef is the minimal interface this package needs from an agent.
@@ -23,6 +25,8 @@ type remoteSkill struct {
 	Description string
 	Content     string
 	Etag        string
+	FilesEtag   string // etag of the bundled files; empty when there are none
+	Files       any    // raw "files" array, decoded by parseFiles
 	Version     int
 	IsDefault   int
 	AutoInstall int
@@ -50,6 +54,8 @@ func remoteSkillFromMap(m map[string]any) remoteSkill {
 	s.Description, _ = m["description"].(string)
 	s.Content, _ = m["content"].(string)
 	s.Etag, _ = m["etag"].(string)
+	s.FilesEtag, _ = m["files_etag"].(string)
+	s.Files = m["files"]
 	if v, ok := m["auto_install"].(float64); ok {
 		s.AutoInstall = int(v)
 	}
