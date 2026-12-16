@@ -24,6 +24,7 @@ export interface ImageInput {
 
 export type SaveTokens = { enabled: boolean; level: 'lite' | 'full' | 'ultra' }
 export type LibraryKind = 'skills' | 'sub-agents' | 'commands'
+export interface SkillFile { path: string; content: string; encoding?: 'utf8' | 'base64'; executable?: boolean }
 export type MemoryCategory = 'personal' | 'preferences' | 'structure' | 'architecture' | 'events'
 
 type Json = Record<string, unknown>
@@ -218,10 +219,10 @@ export class TaskSquadApi {
   // ── library: skills / sub-agents / commands ───────────────────────────
   listLibrary(teamId: string, kind: LibraryKind) { return this.request(`/teams/${enc(teamId)}/${kind}`) }
   getLibraryItem(teamId: string, kind: LibraryKind, id: string) { return this.request(`/teams/${enc(teamId)}/${kind}/${enc(id)}`) }
-  createLibraryItem(teamId: string, kind: LibraryKind, body: { name: string; description: string; content: string; auto_install?: boolean }) {
+  createLibraryItem(teamId: string, kind: LibraryKind, body: { name: string; description: string; content: string; auto_install?: boolean; files?: SkillFile[] }) {
     return this.post(`/teams/${enc(teamId)}/${kind}`, body)
   }
-  updateLibraryItem(teamId: string, kind: LibraryKind, id: string, body: { name?: string; description?: string; content?: string; auto_install?: boolean }) {
+  updateLibraryItem(teamId: string, kind: LibraryKind, id: string, body: { name?: string; description?: string; content?: string; auto_install?: boolean; files?: SkillFile[] }) {
     return this.post(`/teams/${enc(teamId)}/${kind}/${enc(id)}`, body, 'PUT')
   }
 
