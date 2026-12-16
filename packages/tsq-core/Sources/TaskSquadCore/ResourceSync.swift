@@ -185,6 +185,7 @@ actor ResourceSync {
 
         let workDir = URL(fileURLWithPath: target.workDir, isDirectory: true)
         var lock = loadLock(kind, workDir: target.workDir)
+        var bundles = SkillFileManifest(url: manifestURL(workDir: target.workDir))
         var serverNames = Set<String>()
         var installed = 0, removed = 0
         for item in items {
@@ -192,36 +193,60 @@ actor ResourceSync {
                   let name = item["name"]?.string, HarnessLayout.isSafe(name) else { continue }
             serverNames.insert(name)
             var etag = item["etag"]?.string ?? ""
-            if !etag.isEmpty, lock[name] == etag, upToDate(kind, name: name, workDir: workDir, description: item["description"]?.string ?? "") { continue }
+            if !etag.isEmpty, lock[name] == etag, upToDate(kind, name: name, workDir: workDir, description: item["description"]?.string ?? ""),
+               kind != .skills || bundles.inSync(name, etag: item["files_etag"]?.string ?? "", directories: managedSkillCopies(name, workDir: workDir)) { continue }
+            var detail = item
             var content = item["content"]?.string ?? ""
             if content.isEmpty, let id = item["id"]?.string, !id.isEmpty {
                 do {
                     let result = try await api.send(method: "GET", path: kind.detailPath(id: id, teamID: item["team_id"]?.string ?? ""),
                                                     token: token)
                     let full = try JSONDecoder().decode(JSONValue.self, from: result.data)
+                    detail = full
                     content = full["content"]?.string ?? ""
                     if let fresh = full["etag"]?.string, !fresh.isEmpty { etag = fresh }
                 } catch { Log.error("[\(kind.rawValue)] Failed to fetch \(kind.logNoun) \(Log.quote(name)) content: \(error.localizedDescription)"); continue }
             }
             guard !content.isEmpty else { Log.warn("[\(kind.rawValue)] Skipping \(Log.quote(name)) — no content received"); continue }
             do {
+                let files = kind == .skills ? try SkillFile.parse(detail["files"]) : []
                 try install(kind, name: name, description: item["description"]?.string ?? "", content: content, workDir: workDir, tracked: lock[name] != nil)
-                lock[name] = etag; installed += 1
+                lock[name] = etag
+                if kind == .skills {
+                    try bundles.install(name, etag: detail["files_etag"]?.string ?? "", files: files,
+                                        directories: managedSkillCopies(name, workDir: workDir))
+                }
+                installed += 1
                 let version = Int(item["version"]?.number ?? 0)
                 Log.info("[\(kind.rawValue)] Installed \(kind == .subAgents ? "sub-agent " : "")\(Log.quote(name)) v\(version) → \(target.workDir)")
             } catch { report("[\(kind.rawValue)] Failed to install \(Log.quote(name)): \(error.localizedDescription)") }
         }
         for name in lock.keys where !serverNames.contains(name) {
+            if kind == .skills { bundles.remove(name, directories: skillCopies(name, workDir: workDir)) }
             remove(kind, name: name, workDir: workDir); lock[name] = nil; removed += 1
             Log.info("[\(kind.rawValue)] Removed \(kind == .subAgents ? "sub-agent " : "")\(Log.quote(name)) from \(target.workDir) (deleted on server)")
         }
         saveLock(kind, workDir: target.workDir, lock)
+        if kind == .skills { bundles.save() }
         if installed + removed > 0 { Log.info("[\(kind.rawValue)] Sync complete for agent \(target.agentID): \(installed) installed, \(removed) removed") }
         else { Log.debug("[\(kind.rawValue)] Sync complete for agent \(target.agentID): all up to date") }
     }
 
     private func canonical(_ kind: ManagedResource, name: String, workDir: URL) -> URL {
         workDir.appendingPathComponent(kind == .skills ? ".tsq/skills/\(name)/SKILL.md" : ".tsq/\(kind.rawValue)/\(name).md")
+    }
+
+    private func skillCopies(_ name: String, workDir: URL) -> [URL] {
+        ([".tsq"] + HarnessLayout.bases).map { workDir.appendingPathComponent("\($0)/skills/\(name)") }
+    }
+
+    /// Copies whose SKILL.md is ours. A same-name skill the user wrote gets no bundled files.
+    private func managedSkillCopies(_ name: String, workDir: URL) -> [URL] {
+        let source = try? String(contentsOf: canonical(.skills, name: name, workDir: workDir), encoding: .utf8)
+        return skillCopies(name, workDir: workDir).filter {
+            guard let text = try? String(contentsOf: $0.appendingPathComponent("SKILL.md"), encoding: .utf8) else { return false }
+            return text == source || text.contains(HarnessLayout.skillManaged)
+        }
     }
 
     private func upToDate(_ kind: ManagedResource, name: String, workDir: URL, description: String) -> Bool {
@@ -302,8 +327,11 @@ actor ResourceSync {
     // MARK: Lock files — ~/.tasksquad/<kind>-<sha256(workDir)[:8] hex>.lock, {name: etag}
 
     func lockURL(_ kind: ManagedResource, workDir: String) -> URL {
-        let digest = SHA256.hash(data: Data(workDir.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        return paths.root.appendingPathComponent("\(kind.rawValue)-\(digest).lock")
+        paths.root.appendingPathComponent("\(kind.rawValue)-\(digest(workDir)).lock")
+    }
+    func manifestURL(workDir: String) -> URL { paths.root.appendingPathComponent("skill-files-\(digest(workDir)).json") }
+    private func digest(_ workDir: String) -> String {
+        SHA256.hash(data: Data(workDir.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
     private func loadLock(_ kind: ManagedResource, workDir: String) -> [String: String] {
         guard let data = try? Data(contentsOf: lockURL(kind, workDir: workDir)),
