@@ -1,6 +1,7 @@
 import { getToken } from './firebase'
 import { trackEvent } from './analytics'
 import { MessageType } from './messageTypes'
+import type { SkillFile } from './skillFiles'
 
 const BASE = import.meta.env.VITE_API_BASE_URL
 
@@ -310,9 +311,9 @@ export const api = {
   skills: {
     list: (teamId: string) => request<{ skills: Skill[] }>(`/teams/${teamId}/skills`),
     get: (teamId: string, skillId: string) => request<Skill>(`/teams/${teamId}/skills/${skillId}`),
-    create: (teamId: string, body: { name: string; description: string; content: string; auto_install?: boolean }) =>
+    create: (teamId: string, body: { name: string; description: string; content: string; auto_install?: boolean; files?: SkillFile[] }) =>
       request<{ id: string; name: string; etag: string }>(`/teams/${teamId}/skills`, { method: 'POST', body: JSON.stringify(body) }),
-    update: (teamId: string, skillId: string, body: { name?: string; description?: string; content?: string; auto_install?: boolean }) =>
+    update: (teamId: string, skillId: string, body: { name?: string; description?: string; content?: string; auto_install?: boolean; files?: SkillFile[] }) =>
       request<{ ok: boolean }>(`/teams/${teamId}/skills/${skillId}`, { method: 'PUT', body: JSON.stringify(body) }),
     delete: (teamId: string, skillId: string) => del(`/teams/${teamId}/skills/${skillId}`),
   },
@@ -435,6 +436,8 @@ export interface Skill {
   content?: string
   author_id: string | null
   etag: string
+  file_count?: number // in lists
+  files?: SkillFile[] // in details
   is_default: number
   auto_install: number
   created_at: number

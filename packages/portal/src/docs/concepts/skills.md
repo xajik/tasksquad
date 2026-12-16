@@ -71,6 +71,34 @@ When performing task X, always follow these steps:
 3. Validate the output.
 ```
 
+## Scripts and other files
+
+A skill can bundle files next to its `SKILL.md`. The layout is the open [Agent Skills](https://agentskills.io/specification) format used by Claude and Codex, so the same skill works with every agent:
+
+```text
+deploy-check/
+├── SKILL.md              instructions the agent reads first
+├── scripts/check.sh      code the agent runs
+├── references/hosts.md   detail the agent opens only when needed
+├── assets/report.html    templates and images
+└── agents/openai.yaml    optional Codex settings
+```
+
+The folder names are conventions; any relative path works. Keep `SKILL.md` short and point to the files by relative path: "Run `scripts/check.sh` and fix what it reports" costs far less context than pasting the script.
+
+Add files under **Files** when you create or edit a skill, or use **Import folder** / **Import .zip** to bring in an existing skill. A skill's download button exports a `.zip` with one top-level folder.
+
+On sync, files are installed into every agent's skill folder. Edits made to them on a machine are replaced by the project version, and files you add yourself are left alone.
+
+Limits and rules:
+
+- At most 100 files and 1 MB in total per skill.
+- Names use letters, digits, `.`, `-` and `_`, and cannot start with a dot. Folders can nest up to 8 levels.
+- Mark a script **Executable** to run it directly. Uploaded scripts that start with `#!` are marked for you.
+- Agents need daemon version 0.3.32 (macOS app 0.4.19) or later. Older versions install only `SKILL.md`.
+
+> Scripts run with your agent's permissions. Review a skill before you import it or turn on auto-install. Only owners and maintainers can change auto-install skills.
+
 ## References
 
 - [Available Skills Reference](./available-skills) — Complete guide to built-in and project-specific skills.
