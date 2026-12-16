@@ -9,7 +9,7 @@ import { HowItWorks, HowItWorksToggle } from '../components/HowItWorks'
 import { SkillCard, SkillDetail } from '../components/SkillPanel'
 import { SubAgentCard, SubAgentDetail } from '../components/SubAgentPanel'
 import { CommandCard, CommandDetail } from '../components/CommandPanel'
-import { SkillCreateForm } from '../components/SkillCreateForm'
+import { SkillCreateForm, type SkillFields } from '../components/SkillCreateForm'
 import { SubAgentCreateForm } from '../components/SubAgentCreateForm'
 import { CommandCreateForm } from '../components/CommandCreateForm'
 
@@ -99,10 +99,10 @@ export function Skills({ teamId }: { teamId: string }) {
     load()
   }
 
-  async function handleCreateSkill(fields: { name: string; desc: string; content: string; autoInstall: boolean }) {
+  async function handleCreateSkill(fields: SkillFields) {
     setSkillError(null)
     try {
-      await api.skills.create(teamId, { name: fields.name, description: fields.desc, content: fields.content, auto_install: fields.autoInstall })
+      await api.skills.create(teamId, { name: fields.name, description: fields.desc, content: fields.content, auto_install: fields.autoInstall, files: fields.files })
       setShowCreateSkill(false)
       load()
     } catch (err: unknown) {
