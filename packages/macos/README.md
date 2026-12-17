@@ -60,3 +60,20 @@ Sessions discovers every pane on the selected tmux server. Select a pane to atta
 Logs and task journals open in a built-in preview. Markdown includes headings, inline formatting, fenced code, quotes, lists, task lists and tables. JSON uses a searchable, collapsible tree with exact number lexemes and a source toggle. Logs support search, severity colors, selection/copy, and automatic refresh. Previews read at most 2 MiB and show a truncation notice; log/journal tails begin on a record boundary. File previews poll modification time once a second; sessions capture the visible screen about 16 times a second while open.
 
 `make test-ui` writes offscreen AppKit/SwiftUI renders to `.build/ui-artifacts/`. These are component render checks, not proof of installed-app end-to-end usability. Computer Use has now exercised the installed file picker, previews, live refresh and terminal controls. Production configuration/status, existing logs and a two-turn Codex task were checked. On September 23, the updated Go app was installed locally with a backup and launched through Launch Services. A fresh Codex task verified native terminal submission, both replies in the hosted task and native journal, and Close Session finishing the task as done. The native app now uses the persistent `~/.tasksquad/config.toml`. These are local development builds; Swift provider execution and signed release validation remain incomplete. See the dated checkpoint in COMPATIBILITY.md for the exact scope and remaining issues.
+
+## Sandboxed agents
+
+Create an agent in the web portal. In the native app, open the same project's **Agents** page and choose **Create Sandbox** (the shipping box icon). Owners and maintainers can select an agent that has never checked in, or one offline for five minutes with no active session. Reassigning an offline agent blocks its previous daemon while the sandbox owns it.
+
+1. Choose Claude Code or Codex. Review the Mac checks and approve any Lima installation or upgrade. Without Homebrew, install Lima 2.2 or later separately and retry.
+2. Review the Ubuntu checklist. Expand any missing dependency to see its install command. GitHub key generation and connection to an existing OMLX server are optional. Approval includes Ubuntu package dependencies and hourly daemon updates.
+3. Use **Open Login in Terminal** to authenticate the chosen provider inside Ubuntu. Select **Verify and Connect** to assign the agent and wait for its first heartbeat. If interrupted, use **Resume Setup** to repeat the checks.
+4. Assign a small portal task that writes a file under `/root/workspace`. Use **Manage → Show Workspace in Finder** to verify the result.
+
+The VM has network access. Tools run unattended as root inside Ubuntu. The writable folder under `~/.tsq/sandbox/` is shared with the Mac, so keep host credentials outside it. Only trust tasks and project resources that should have access to the VM's signed-in accounts. **Stop** disables startup at Mac login. **Start** restores it. Deleting the VM revokes the sandbox credential and discards guest-only logins, browser data and memory. The default deletion action keeps workspace files and the portal agent.
+
+### Release and verification
+
+Apply Worker migration `0066_agent_sandboxes.sql`, deploy the Worker, then publish the Go Linux release before distributing the Mac app. Setup checks the release checksum and requires `tsq --sandbox-support` to return `agent-token-v1`. The Mac app uses Lima directly. The setup scripts and systemd units come from the [pinned setup repository](https://github.com/xajik/tsq-sandbox-setup/tree/7bdd32f3f6045066666d489e448269f6183206a7) and are verified by SHA-256.
+
+Run `swift test --filter SandboxTests` for local checks. For release testing, create two disposable agents, verify their workspaces and browser ports are distinct, confirm neither VM mounts the Mac home directory, complete a task and a terminal connection on each, stop one, log out and back in, and confirm only the running VM resumes. Delete both VMs and verify credential revocation and workspace preservation.

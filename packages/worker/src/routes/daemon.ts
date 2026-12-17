@@ -5,7 +5,7 @@ import { bumpInboxVersion } from '../inbox_version.js'
 import { ulid } from 'ulidx'
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
-import { json, err, withDaemonBatchAuth, withFirebaseAuth } from '../auth.js'
+import { json, err, sandboxAuth, withDaemonBatchAuth, withFirebaseAuth } from '../auth.js'
 import type { Env, DaemonContext } from '../types.js'
 import { importMasterKey, unwrapDEK, exportKey } from '../crypto.js'
 import { sendFCMNotification } from '../fcm.js'
@@ -437,13 +437,24 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
     .json<{ agents?: Array<AgentEntry> }>()
     .catch(() => ({} as { agents?: Array<AgentEntry> }))
 
-  const agentEntries = body.agents
-  if (!agentEntries?.length) return err('missing_fields', 400)
+  const original = body.agents
 
-  for (const entry of agentEntries) {
+  if (!original?.length) return err('missing_fields', 400)
+
+  for (const entry of original) {
     if (entry.active_tasks !== undefined && (!Array.isArray(entry.active_tasks) || typeof entry.daemon_device !== 'string' || !entry.daemon_device.length || entry.daemon_device.length > 128 ||
         entry.active_tasks.some(t => !t?.task_id || !['running','wrapping_up','waiting_input'].includes(t.status)))) return err('invalid_active_tasks',400)
   }
+  const requested = original.map(e => e.id)
+  const contexts = await withDaemonBatchAuth(req, requested, env)
+  if (contexts instanceof Response) return contexts
+  if (contexts[0]?.tokenId && original[0].daemon_device !== contexts[0].tokenId) return err('wrong_device', 403)
+  // Old hosts may still poll several agents. Preserve response positions while
+  // excluding reassigned agents from all state updates and task delivery.
+  const blocked = (id: string) => ({ agent_id: id, ok: true, stop_pulling: true })
+  const authResult = contexts.filter(c => !c.reserved)
+  const agentEntries = original.filter((_, i) => !contexts[i].reserved)
+  if (!agentEntries.length) return json({ agents: requested.map(blocked) })
   const agentIds = agentEntries.map(e => e.id)
   const statuses = agentEntries.map(e => e.active_tasks?.find(t => t.status === 'running')?.status ?? e.active_tasks?.[0]?.status ?? e.status ?? AgentStatus.Idle)
   const closeStepIdxs = agentEntries.map(e => e.close_step_idx ?? -1)
@@ -451,10 +462,6 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
   const daemonUptimesMs = agentEntries.map(e => e.daemon_uptime_ms ?? 0)
   const taskIdsForTui = agentEntries.map(e => e.task_id ?? null)
   const tuiBlockedFlags = agentEntries.map(e => e.tui_blocked ?? false)
-
-  // Authenticate via Firebase token; verify all agent IDs belong to the user.
-  const authResult = await withDaemonBatchAuth(req, agentIds, env)
-  if (authResult instanceof Response) return authResult
 
   const now = Date.now()
   if (env.ACTION_GRAPH_ENABLED !== undefined) {
@@ -541,10 +548,17 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
   }
 
   // Update status + last_seen for all agents, and close_steps_active_idx when wrapping up.
+  // Compare the assignment again at write time to close the race with provisioning.
+  const writes = await env.DB.batch(agentIds.map((id, i) =>
+    env.DB.prepare(`UPDATE agents SET status=?, last_seen=?, parallel_capable=?,
+      sandbox_seen=CASE WHEN sandbox_id IS NULL THEN NULL ELSE ? END
+      WHERE id=? AND sandbox_id IS ?`).bind(statuses[i], now, agentEntries[i].active_tasks ? 1 : 0,
+        now, id, authResult[i].tokenId || null)
+  ))
+  if (writes.some(w => !w.meta.changes)) return err('assignment_changed', 409)
   await env.DB.batch(
     agentIds.flatMap((id, i) => {
       const stmts = [
-        env.DB.prepare('UPDATE agents SET status = ?, last_seen = ?, parallel_capable=? WHERE id = ?').bind(statuses[i], now, agentEntries[i].active_tasks ? 1 : 0, id),
         env.DB.prepare('UPDATE agent_state SET mode = ?, updated_at = ? WHERE agent_id = ?').bind(statuses[i], now, id),
       ]
       if (agentEntries[i].active_tasks) {
@@ -575,7 +589,7 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
 
   // Combined ETag short-circuit — only valid when ALL agents are idle
   let combinedVersion: string | undefined
-  if (allIdle) {
+  if (allIdle && original.length === agentEntries.length) {
     combinedVersion = await getCombinedInboxVersion(env, agentIds)
     const clientEtag = req.headers.get('If-None-Match')
     if (clientEtag === `"${combinedVersion}"` && !agentRows.some(row => row?.reset_pending)) {
@@ -602,6 +616,10 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
     combinedVersion = await getCombinedInboxVersion(env, agentIds)
   }
 
+  if (original.length !== agentEntries.length) {
+    let next = 0
+    return json({ agents: contexts.map(c => c.reserved ? blocked(c.agentId) : agentResponses[next++]) })
+  }
   return hbJson({ agents: agentResponses }, combinedVersion)
 }
 
@@ -1243,8 +1261,11 @@ export async function sessionState(req: Request, env: Env, _ctx: unknown): Promi
   // D1 binds at most 100 parameters per statement; one is the user id.
   if (sessions.length > 99 || sessions.some(id => typeof id !== 'string')) return err('invalid_sessions', 400)
 
-  const authResult = await withFirebaseAuth(req, env)
+  const box = await sandboxAuth(req, env)
+  if (box instanceof Response) return box
+  const authResult = box ?? await withFirebaseAuth(req, env)
   if (authResult instanceof Response) return authResult
+  if (box && sessions.length > 98) return err('invalid_sessions', 400)
 
   const placeholders = sessions.map(() => '?').join(',')
   const rows = await env.DB.prepare(`
@@ -1253,8 +1274,8 @@ export async function sessionState(req: Request, env: Env, _ctx: unknown): Promi
     JOIN tasks t ON t.id = s.task_id
     JOIN agents a ON a.id = s.agent_id
     JOIN team_members m ON m.team_id = a.team_id AND m.user_id = ?
-    WHERE s.id IN (${placeholders})
-  `).bind(authResult.userId, ...sessions).all<{ id: string; task_id: string; session_status: string; task_status: string }>()
+    WHERE s.id IN (${placeholders}) ${box ? 'AND s.agent_id=?' : ''}
+  `).bind(authResult.userId, ...sessions, ...(box ? [box.agentId] : [])).all<{ id: string; task_id: string; session_status: string; task_status: string }>()
 
   const states: Record<string, { task_id: string; task_status: string; session_status: string }> = {}
   for (const row of rows.results) {

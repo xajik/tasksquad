@@ -1,0 +1,131 @@
+import Foundation
+
+/// The check and the command shown for approval are the same ones executed by setup.
+struct SandboxDependency: Identifiable, Sendable {
+    let id: String
+    let check: String
+    var install: String?
+    var optional: Bool
+    var existing: String?
+    enum State: String {
+        case pending, checking, missing, incompatible, installing, verified, failed, skipped
+    }
+    var state: State = .pending
+
+    init(_ name: String, _ check: String, _ install: String? = nil, optional: Bool = false, existing: String? = nil) {
+        id = name
+        self.check = check
+        self.install = install
+        self.optional = optional
+        self.existing = existing
+    }
+
+    var needsInstall: Bool { state == .missing || state == .incompatible }
+
+    static let host: [Self] = [
+        .init("Hardware virtualization", "test \"$(/usr/sbin/sysctl -n kern.hv_support)\" = 1"),
+        .init("SSH", "/usr/bin/ssh -V"),
+        .init("Homebrew", "brew --version", optional: true),
+        .init("Lima 2.2+", """
+            limactl --version | awk '{split($NF,v,"."); exit !(v[1]+0>2 || (v[1]+0==2 && v[2]+0>=2))}'
+            """, "brew install lima", existing: "command -v limactl")
+    ]
+
+    static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/7bdd32f3f6045066666d489e448269f6183206a7"
+    static let guest: [Self] = {
+        var items: [Self] = [
+            .init("Ubuntu 24.04", ". /etc/os-release && test \"$ID:$VERSION_ID\" = ubuntu:24.04"),
+            .init("systemd", "test -d /run/systemd/system"),
+            .init("Workspace", "mountpoint -q /root/workspace && test -w /root/workspace")
+        ]
+        let packages = """
+        ca-certificates git openssh-client curl jq unzip tmux sudo build-essential sqlite3 python3 python3-venv python3-pip
+        dbus-user-session gnome-keyring libsecret-tools xvfb openbox x11vnc novnc websockify xterm x11-utils xdotool
+        xclip scrot fonts-liberation fonts-noto-color-emoji fonts-ipafont-gothic fonts-wqy-zenhei fonts-freefont-ttf
+        """
+        for package in packages.split(whereSeparator: \.isWhitespace) {
+            items.append(.init(String(package), "dpkg-query -W -f='${Status}' \(package) | grep -qx 'install ok installed'",
+                               "apt-get install -y \(package)"))
+        }
+        items += [
+            .init("Node.js 22+", "node -e 'process.exit(Number(process.versions.node.split(\".\")[0]) < 22 ? 1 : 0)'",
+                  "curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && apt-get install -y nodejs",
+                  existing: "command -v node"),
+            .init("npm", "npm --version", "apt-get install -y npm")
+        ]
+        for (name, package) in [("claude","@anthropic-ai/claude-code"), ("codex","@openai/codex"),
+                                ("playwright","playwright"), ("skills","skills"), ("wrangler","wrangler")] {
+            items.append(.init(name, "\(name) --version", "npm install -g \(package)"))
+        }
+        items += [
+            .init("Chromium", "chromium --version", """
+                playwright install --with-deps chromium
+                binary=$(find /opt/pw -type f -name chrome -print -quit)
+                test -x "$binary"
+                ln -sfn "$binary" /usr/local/bin/chromium
+                """),
+            .init("uv", "uv --version", "curl -LsSf https://astral.sh/uv/install.sh | sh"),
+            .init("browser-harness", "command -v browser-harness", "uv tool install browser-harness"),
+            .init("browser-use", "command -v browser-use", "uv tool install browser-use"),
+            .init("Browser skill", "test -f /root/.agents/skills/browser-harness/SKILL.md", """
+                skills add browser-use/browser-harness -g -y
+                mkdir -p /root/.claude/skills
+                ln -sfn /root/.agents/skills/browser-harness /root/.claude/skills/browser-harness
+                """),
+            .init("sqlite-vec", "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'", """
+                python3 -m venv /opt/agent-memory/venv
+                /opt/agent-memory/venv/bin/pip install sqlite-vec
+                """),
+            .init("OMLX on this Mac", "grep -qx 'OMLX_URL=http://host.lima.internal:8000/v1' /etc/environment", """
+                curl --max-time 5 -fsS http://host.lima.internal:8000/v1/models | jq -e .data
+                echo 'OMLX_URL=http://host.lima.internal:8000/v1' >> /etc/environment
+                """, optional: true),
+            .init("GitHub SSH key", "test -s /root/.ssh/id_ed25519_github.pub", """
+                install -d -m 700 /root/.ssh
+                test -f /root/.ssh/id_ed25519_github || ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/id_ed25519_github
+                printf '\\nHost github.com\\n  IdentityFile /root/.ssh/id_ed25519_github\\n  IdentitiesOnly yes\\n' >> /root/.ssh/config
+                chmod 600 /root/.ssh/config
+                """, optional: true),
+            .init("TaskSquad daemon", "tsq --sandbox-support | grep -qx agent-token-v1", daemonInstall,
+                  existing: "command -v tsq")
+        ]
+        for (path, hash) in [
+            ("scripts/tsq-kr", "faabb9a22c79a81985869ef92cc8f07709f55fdf3a54ec8ce3343e90ea3b1142"),
+            ("scripts/tsq-autoupdate", "f39883243149a83783cd766f4a877e1548057846fa17b58996b5292b28bf0a63"),
+            ("scripts/sandbox-browser", "12d7fa84d9e7c8d3985b7c8c7e5ce68a9b5f4877b0acf58308fab87d2409c2cd"),
+            ("scripts/memory", "0ff5af79238349f60aede4671696f22c3d0bf753e41bfc8062747dac6c81a108"),
+            ("systemd/tsq.service", "6bc7d6f3161d3895c8539a04ce77d496e0bc417a3d36695f5f2bacc7c6f53616"),
+            ("systemd/tsq-autoupdate.service", "00bfc7699ce2d49727a00903b802f585f0c3d9bf852be575a38c1cf39839aed0"),
+            ("systemd/tsq-autoupdate.timer", "f447dc4f6fb1fce537514e4929a6fd10d6c2cde804f18b3bdf633aa149692adb"),
+            ("templates/AGENTS.md", "2c0ddb22d98c9c4c2dc2b07fe40dd6f02484830debbf0e774b1386b9061314a1")
+        ] {
+            let name = String(path.split(separator: "/").last!)
+            let script = path.hasPrefix("scripts/")
+            let dest = (script ? "/usr/local/bin/" : path.hasPrefix("systemd/") ? "/etc/systemd/system/" : "/opt/") + name
+            items.append(.init(name, "echo '\(hash)  \(dest)' | sha256sum -c -", """
+                temp=$(mktemp)
+                trap 'rm -f "$temp"' EXIT
+                curl -fsSL \(source)/\(path) -o "$temp"
+                echo "\(hash)  $temp" | sha256sum -c -
+                install -m \(script ? "755" : "644") "$temp" \(dest)
+                """, existing: "test -e \(dest)"))
+        }
+        return items
+    }()
+
+    private static let daemonInstall = """
+    case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; x86_64) arch=x86_64 ;; *) exit 1 ;; esac
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    cd "$tmp"
+    tag=$(curl -fsSL https://api.github.com/repos/xajik/tasksquad/releases/latest | jq -er .tag_name)
+    asset="tsq_Linux_$arch.tar.gz"
+    for file in "$asset" checksums.txt; do
+      curl -fsSL "https://github.com/xajik/tasksquad/releases/download/$tag/$file" -o "$file"
+    done
+    awk -v file="$asset" '$2 == file' checksums.txt | sha256sum -c -
+    tar -xzf "$asset" tsq
+    ./tsq --sandbox-support | grep -qx agent-token-v1
+    install -m 755 tsq /usr/local/bin/tsq
+    """
+}

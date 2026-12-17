@@ -11,6 +11,8 @@ struct CustomerRecordList: View {
     @ObservedObject var model: CustomerWorkspaceModel
     @ObservedObject var ui: WorkspaceUI
 
+    @State private var sandbox: SandboxManager?
+
     var body: some View {
         List(selection: $model.selectedID) {
             if model.section == .portals, let reason = WorkspacePolicy.portalBlocker(isPro: model.isPro, records: model.workspace.records) {
@@ -32,6 +34,9 @@ struct CustomerRecordList: View {
             }
         }
         .listStyle(.inset)
+        .sheet(item: $sandbox) { manager in
+            SandboxView(manager: manager, dashboard: model.dashboardURL)
+        }
         .contextMenu(forSelectionType: String.self) { ids in
             if let record = model.visibleRecords.first(where: { ids.contains($0.id) }) {
                 RecordActionMenu(ui: ui, record: record)
@@ -58,6 +63,15 @@ struct CustomerRecordList: View {
                     Picker("Library", selection: $model.section) {
                         ForEach(CustomerSection.libraries) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).help("Choose skills, sub-agents or commands")
+                }
+                if model.section == .agents && model.isMaintainer {
+                    Button {
+                        do { sandbox = SandboxManager(client: try model.api(), team: model.teamID) }
+                        catch { model.error = error.localizedDescription }
+                    } label: {
+                        Label("Create Sandbox", systemImage: "shippingbox")
+                    }
+                    .help("Create or manage a sandbox").accessibilityIdentifier("create-sandbox")
                 }
                 if hasFilters { filterMenu }
                 if ui.canCreate {

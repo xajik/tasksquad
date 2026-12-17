@@ -40,6 +40,9 @@ func main() {
 		switch os.Args[1] {
 		case "projects", "agents", "tasks", "portals", "resources", "doctor":
 			os.Exit(customercli.Run(os.Args[1:], version, os.Stdout, os.Stderr))
+		case "--sandbox-support":
+			fmt.Println("agent-token-v1")
+			return
 		case "init":
 			authcmd.RunInit() //nolint:errcheck
 			return
@@ -150,7 +153,16 @@ func runDaemon() {
 		"version": version,
 	})
 
-	if !auth.IsLoggedIn() {
+	if os.Getenv("TSQ_SANDBOX_TOKEN_FILE") != "" {
+		if len(cfg.Agents) != 1 {
+			startupError(fmt.Errorf("sandbox requires exactly one agent"))
+			os.Exit(1)
+		}
+		if _, err := auth.GetToken(cfg.Firebase.APIKey, cfg.Server.URL); err != nil {
+			startupError(err)
+			os.Exit(1)
+		}
+	} else if !auth.IsLoggedIn() {
 		fmt.Println("Not logged in — starting login flow...")
 		dashURL := dashboardURL(cfg.Server.URL)
 		email, err := auth.Login(dashURL, cfg.Server.URL)
@@ -259,7 +271,7 @@ func runDaemon() {
 
 	execPath, _ := os.Executable()
 	markerPath := config.DefaultPath() + ".autostart-set"
-	if _, err := os.Stat(markerPath); os.IsNotExist(err) {
+	if _, err := os.Stat(markerPath); os.IsNotExist(err) && os.Getenv("TSQ_SANDBOX_TOKEN_FILE") == "" {
 		if err := autostart.Enable(execPath); err != nil {
 			logger.Warn(fmt.Sprintf("[autostart] first-run enable failed: %v", err))
 		} else {

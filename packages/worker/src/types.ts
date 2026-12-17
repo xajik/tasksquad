@@ -46,6 +46,7 @@ export interface AuthContext {
 }
 
 export interface DaemonContext {
+  reserved?: boolean
   teamId: string
   agentId: string
   // The user whose token authenticated the daemon request.

@@ -1,5 +1,6 @@
+import * as sandboxes from './routes/sandboxes.js'
 import { Router, IRequest } from 'itty-router'
-import { withFirebaseAuth, withDaemonAgentAuth, mintCliToken, revokeCliToken, err, json } from './auth.js'
+import { sandboxAuth, withFirebaseAuth, withDaemonAgentAuth, mintCliToken, revokeCliToken, err, json } from './auth.js'
 export { GraphCoordinator } from './graph/coordinator.js'
 export { TerminalRelay } from './terminal/relay.js'
 export { AuthLimiter } from './middleware/authLimiter.js'
@@ -46,6 +47,25 @@ function getCorsHeaders(req: Request, env: Env): Record<string, string> {
   }
 }
 
+// Only the daemon's read-only library sync routes accept a sandbox token here.
+function libraryRoute(handler: FirebaseHandler, table: 'skills' | 'commands' | 'sub_agents') {
+  return async (req: IRequest, env: Env, ctx: ExecutionContext) => {
+    const box = await sandboxAuth(req as Request, env)
+    if (box instanceof Response) return box
+    if (!box) return firebaseRoute(handler)(req, env, ctx)
+    const url = new URL(req.url)
+    if (url.pathname.startsWith('/daemon/user/')) {
+      if (url.searchParams.get('agent_id') !== box.agentId) return err('forbidden', 403)
+    } else {
+      const accessible = await env.DB.prepare(`SELECT 1 FROM ${table}
+        WHERE id=? AND (is_default=1 OR (team_id=? AND auto_install=1))`)
+        .bind(url.pathname.split('/').pop(), box.teamId).first()
+      if (!accessible) return err('not_found', 404)
+    }
+    return handler(req as Request, env, ctx, { userId: box.userId, uid: '', email: '', plan: 'free' })
+  }
+}
+
 // Wrap a route handler with Firebase auth middleware
 function firebaseRoute(handler: FirebaseHandler) {
   return async (req: IRequest, env: Env, ctx: ExecutionContext) => {
@@ -61,6 +81,8 @@ function daemonRoute(handler: DaemonHandler) {
   return async (req: IRequest, env: Env, ctx: ExecutionContext) => {
     const d = await withDaemonAgentAuth(req as Request, env)
     if (d instanceof Response) return d
+    if (d.tokenId && (handler === skills.daemonUpsert || handler === daemon.supervisorReport ||
+        handler === dream.claim)) return err('forbidden', 403)
     return handler(req as Request, env, ctx, d)
   }
 }
@@ -87,6 +109,9 @@ router.post('/mobile/authorization/exchange', (req: IRequest, env: Env) => mobil
 router.delete('/auth/cli-token', (req: IRequest, env: Env) => revokeCliToken(req as Request, env))
 
 // ── Browser routes (Firebase JWT) ─────────────────────────────────────────────
+router.get('/teams/:teamId/sandboxes', firebaseRoute(sandboxes.manage))
+router.put('/teams/:teamId/sandboxes/:agentId', firebaseRoute(sandboxes.manage))
+router.delete('/teams/:teamId/sandboxes/:agentId', firebaseRoute(sandboxes.manage))
 router.get('/me', firebaseRoute(me.getMe))
 router.post('/me/push/token', firebaseRoute(me.savePushToken))
 router.post('/admin/users/:userId/plan', (req: IRequest, env: Env) => me.setUserPlan(req as Request, env))
@@ -181,11 +206,11 @@ router.get ('/tasks/:taskId/logs',       firebaseRoute(tasks.logs))
 
 // ── Daemon routes (Firebase JWT) ──────────────────────────────────────────────
 router.get ('/daemon/user/agents',       (req: IRequest, env: Env, ctx: ExecutionContext) => daemon.userAgents(req as Request, env, ctx))
-router.get ('/daemon/user/skills',       firebaseRoute(skills.userSkills))
-router.get ('/daemon/user/sub-agents',   firebaseRoute(subAgents.userSubAgents))
-router.get ('/daemon/sub-agents/:subAgentId', firebaseRoute(subAgents.daemonSubAgentGet))
-router.get ('/daemon/user/commands',     firebaseRoute(commands.userCommands))
-router.get ('/daemon/commands/:commandId', firebaseRoute(commands.daemonCommandGet))
+router.get ('/daemon/user/skills',       libraryRoute(skills.userSkills, 'skills'))
+router.get ('/daemon/user/sub-agents',   libraryRoute(subAgents.userSubAgents, 'sub_agents'))
+router.get ('/daemon/sub-agents/:subAgentId', libraryRoute(subAgents.daemonSubAgentGet, 'sub_agents'))
+router.get ('/daemon/user/commands',     libraryRoute(commands.userCommands, 'commands'))
+router.get ('/daemon/commands/:commandId', libraryRoute(commands.daemonCommandGet, 'commands'))
 router.post('/daemon/heartbeat/batch',   (req: IRequest, env: Env, ctx: ExecutionContext) => daemon.batchHeartbeat(req as Request, env, ctx))
 router.post('/daemon/complete',          daemonRoute(daemon.complete))
 router.post('/daemon/session/open',      daemonRoute(daemon.sessionOpen))
@@ -200,7 +225,7 @@ router.get ('/daemon/messages/:msgId/attachments/:attachmentId', daemonRoute(dae
 router.post('/daemon/sessions/:sessionId/attach', daemonRoute(daemon.sessionAttach))
 router.post('/daemon/permission/request',         daemonRoute(daemon.permissionRequest))
 router.post('/daemon/supervisor/report',          daemonRoute(daemon.supervisorReport))
-router.get ('/daemon/skills/:skillId',             firebaseRoute(skills.daemonSkillGet))
+router.get ('/daemon/skills/:skillId',             libraryRoute(skills.daemonSkillGet, 'skills'))
 router.post('/daemon/skills',                     daemonRoute(skills.daemonUpsert))
 router.post('/daemon/memory',                     daemonRoute(memory.daemonPush))
 router.get ('/daemon/memory/search',              daemonRoute(memory.search))

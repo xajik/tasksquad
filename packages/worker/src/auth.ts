@@ -139,6 +139,17 @@ async function upsertUser(db: D1Database, firebaseUid: string, email: string): P
   return { id, plan: 'free' }
 }
 
+export async function sandboxAuth(req: Request, env: Env): Promise<DaemonContext | Response | null> {
+  const header = req.headers.get('Authorization')
+  if (!header?.startsWith('Bearer tsq_box_')) return null
+  const row = await env.DB.prepare(`SELECT a.id,a.team_id,a.sandbox_id,a.sandbox_owner FROM agents a
+    JOIN team_members m ON a.team_id=m.team_id AND a.sandbox_owner=m.user_id
+    WHERE a.sandbox_hash=? AND m.role IN ('owner','maintainer')`)
+    .bind(await sha256(header.slice(7))).first<{ id: string, team_id: string, sandbox_id: string, sandbox_owner: string }>()
+  if (!row) return err('invalid_token', 401)
+  return { agentId: row.id, teamId: row.team_id, userId: row.sandbox_owner, tokenId: row.sandbox_id }
+}
+
 // withDaemonAgentAuth authenticates a daemon request using a Firebase ID token
 // (Authorization: Bearer) and validates that the agent in X-TSQ-Agent header
 // belongs to one of the authenticated user's teams.
@@ -146,6 +157,9 @@ export async function withDaemonAgentAuth(
   req: Request,
   env: Env
 ): Promise<DaemonContext | Response> {
+  const box = await sandboxAuth(req, env)
+  if (box instanceof Response) return box
+  if (box) return box.agentId === req.headers.get('X-TSQ-Agent') ? box : err('forbidden', 403)
   const firebaseResult = await withFirebaseAuth(req, env)
   if (firebaseResult instanceof Response) return firebaseResult
 
@@ -163,7 +177,7 @@ export async function withDaemonAgentAuth(
       SELECT a.team_id
       FROM agents a
       JOIN team_members m ON m.team_id = a.team_id
-      WHERE a.id = ? AND m.user_id = ?
+      WHERE a.id = ? AND m.user_id = ? AND a.sandbox_id IS NULL
     `)
     .bind(agentId, firebaseResult.userId)
     .first<{ team_id: string }>()
@@ -185,6 +199,9 @@ export async function withDaemonBatchAuth(
   agentIds: string[],
   env: Env
 ): Promise<DaemonContext[] | Response> {
+  const box = await sandboxAuth(req, env)
+  if (box instanceof Response) return box
+  if (box) return agentIds.length === 1 && agentIds[0] === box.agentId ? [box] : err('forbidden', 403)
   const firebaseResult = await withFirebaseAuth(req, env)
   if (firebaseResult instanceof Response) return firebaseResult
 
@@ -199,7 +216,7 @@ export async function withDaemonBatchAuth(
   const batchResults = await env.DB.batch(
     agentIds.map(id =>
       env.DB.prepare(`
-        SELECT a.id, a.team_id
+        SELECT a.id, a.team_id, a.sandbox_id
         FROM agents a
         JOIN team_members m ON m.team_id = a.team_id
         WHERE a.id = ? AND m.user_id = ?
@@ -207,7 +224,7 @@ export async function withDaemonBatchAuth(
     )
   )
   const rows = batchResults.map(r =>
-    (r.results[0] as { id: string; team_id: string } | undefined)
+    (r.results[0] as { id: string; team_id: string; sandbox_id: string | null } | undefined)
   )
 
   if (rows.some(r => !r)) {
@@ -217,7 +234,8 @@ export async function withDaemonBatchAuth(
     })
   }
 
-  return (rows as { id: string; team_id: string }[]).map(r => ({
+  return (rows as { id: string; team_id: string; sandbox_id: string | null }[]).map(r => ({
+    reserved: !!r.sandbox_id,
     teamId: r.team_id,
     agentId: r.id,
     userId: firebaseResult.userId,

@@ -22,6 +22,9 @@ import (
 // firebaseAPIKey is the Firebase public API key (from config).
 // apiURL is the worker base URL (e.g. "https://api.tasksquad.ai").
 func GetToken(firebaseAPIKey, apiURL string) (string, error) {
+	if token, err := sandboxToken(); token != "" || err != nil {
+		return token, err
+	}
 	// ── 1. Check long-lived CLI token ───────────────────────────────────────
 	cliToken, _ := keyring.Get(keychainService, keyCLIToken)
 	cliExpiryStr, _ := keyring.Get(keychainService, keyCLITokenExpiry)
@@ -76,6 +79,9 @@ func GetToken(firebaseAPIKey, apiURL string) (string, error) {
 // response — one retry attempt before prompting the user to re-login.
 func ForceRotate(firebaseAPIKey, apiURL string) (string, error) {
 	log.Printf("[auth] server returned 401 — forcing token rotation (one-time retry)...")
+	if token, err := sandboxToken(); token != "" || err != nil {
+		return "", fmt.Errorf("sandbox authorization failed, reconnect in TaskSquad")
+	}
 	newToken, err := rotateCLIToken(firebaseAPIKey, apiURL)
 	if err != nil {
 		return "", fmt.Errorf("force rotate failed: %w — run: tsq login", err)
