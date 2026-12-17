@@ -1,3 +1,10 @@
 .build/
 .swiftpm/
 xcuserdata/
+
+.bundle/
+fastlane/report.xml
+fastlane/README.md
+fastlane/.env*
+fastlane/*.p8
+fastlane/*.json

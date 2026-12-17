@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Prefer an existing modern Ruby. macOS system Ruby is too old for Bundler 2.6.
+if ! ruby -e 'exit RUBY_VERSION.to_i >= 3' 2>/dev/null; then
+  for location in /opt/homebrew/opt/ruby/bin /usr/local/opt/ruby/bin; do
+    if [[ -x "$location/ruby" ]]; then
+      export PATH="$location:$PATH"
+      break
+    fi
+  done
+fi
+export BUNDLE_PATH="$PWD/.build/bundle"
+export BUNDLE_FROZEN=true FASTLANE_OPT_OUT=1 FASTLANE_SKIP_UPDATE_CHECK=1
+bundle check >/dev/null 2>&1 || bundle install
+exec bundle exec fastlane ios "$@"

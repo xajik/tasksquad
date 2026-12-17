@@ -1,0 +1,76 @@
+require "tmpdir"
+require "yaml"
+
+default_platform(:ios)
+
+root = File.expand_path("..", __dir__)
+output = File.join(root, ".build", "fastlane")
+identifier = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+team = CredentialsManager::AppfileConfig.try_fetch_value(:team_id)
+
+platform :ios do
+  desc "Run the workspace contract tests against the local fixture"
+  lane :contract do
+    sh("make", "-C", root, "e2e-contract")
+  end
+
+  desc "Archive and export a signed iOS build without uploading"
+  lane :package do
+    sh("make", "-C", root, "generate")
+    ipa = build_app(
+      project: "TaskSquad.xcodeproj",
+      scheme: "TaskSquad",
+      configuration: "Release",
+      derived_data_path: File.join(root, ".build", "SigningDerivedData"),
+      archive_path: File.join(output, "TaskSquad.xcarchive"),
+      output_directory: output,
+      output_name: "TaskSquad.ipa",
+      xcargs: "DEVELOPMENT_TEAM=#{team} -allowProvisioningUpdates -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO",
+      export_method: "app-store-connect",
+      export_team_id: team,
+      export_xcargs: "-allowProvisioningUpdates",
+      export_options: { signingStyle: "automatic", manageAppVersionAndBuildNumber: false },
+      skip_profile_detection: true,
+      xcodebuild_formatter: ""
+    )
+    verify(ipa: ipa)
+  end
+
+  desc "Verify the signature, team, identifier and version of an exported IPA"
+  lane :verify do |options|
+    ipa = File.expand_path(options[:ipa] || File.join(output, "TaskSquad.ipa"), root)
+    UI.user_error!("Missing #{ipa}. Run the package lane first.") unless File.file?(ipa)
+    settings = YAML.load_file(File.join(root, "project.yml")).fetch("settings").fetch("base")
+    Dir.mktmpdir("tasksquad") do |dir|
+      sh("ditto", "-x", "-k", ipa, dir)
+      app = File.join(dir, "Payload", "TaskSquad.app")
+      sh("codesign", "--verify", "--deep", "--strict", app)
+      signature = sh("codesign", "-dvv", app, log: false)
+      UI.user_error!("Expected Apple Distribution for #{team}") unless
+        signature.include?("Authority=Apple Distribution:") && signature.lines.map(&:strip).include?("TeamIdentifier=#{team}")
+      expected = {
+        "CFBundleIdentifier" => identifier,
+        "CFBundleShortVersionString" => settings.fetch("MARKETING_VERSION"),
+        "CFBundleVersion" => settings.fetch("CURRENT_PROJECT_VERSION")
+      }
+      expected.each do |key, value|
+        actual = sh("plutil", "-extract", key, "raw", File.join(app, "Info.plist"), log: false).strip
+        UI.user_error!("#{key} is #{actual}, expected #{value}") unless actual == value.to_s
+      end
+    end
+    ipa
+  end
+
+  desc "Upload a verified IPA to TestFlight without distributing to testers"
+  lane :beta do |options|
+    ipa = verify(options)
+    key = ENV.fetch("ASC_API_KEY_PATH")
+    upload_to_testflight(
+      app_identifier: identifier,
+      api_key_path: File.expand_path(key, root),
+      ipa: ipa,
+      skip_submission: true,
+      skip_waiting_for_build_processing: true
+    )
+  end
+end

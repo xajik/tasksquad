@@ -36,3 +36,23 @@ A successful fixture run qualifies simulator layout, client flows and protocols.
 ## Native design
 
 The app uses the light/dark color tokens, six-point control radius and Lucide assets from the root `DESIGN.md`. `make icons` converts the macOS SVG sources into iOS PDF template assets and the existing brand into an app icon. Native navigation, menus, form controls, SF symbols within system-provided controls, and Dynamic Type spacing remain platform conventions. These deliberate deviations preserve keyboard behavior, accessibility and 44-point touch targets rather than imposing web sizing.
+
+## iOS releases with Fastlane
+
+Run from `packages/ios` with Ruby 3.4, Bundler 2.6, XcodeGen, Xcode with the Metal toolchain, and the signing team configured in Xcode. The launcher installs the locked gems under `.build/bundle`. It uses Homebrew Ruby if macOS system Ruby is active.
+
+```sh
+./scripts/fastlane contract
+./scripts/fastlane package
+./scripts/fastlane verify
+```
+
+The contract lane runs the fixture suite described above and accepts the same simulator and test overrides. The package lane regenerates the project, archives Release, allows Xcode to update provisioning, then exports and verifies `.build/fastlane/TaskSquad.ipa`. It uses the team in `fastlane/Appfile`. Set the version and unique build number in `project.yml` before each new upload. The verify lane checks the signature, team, bundle identifier, version and build number. Pass `ipa:path/to/TaskSquad.ipa` to verify another export.
+
+To upload a verified build to TestFlight, set `ASC_API_KEY_PATH` to the absolute path of a Fastlane App Store Connect API key JSON file outside the repository. Use a key with access to TaskSquad. The JSON contains `key_id`, `issuer_id` and the PEM private key in `key`. Keep this file private. A raw .p8 file alone cannot be used as the JSON file.
+
+```sh
+./scripts/fastlane beta
+```
+
+Only the beta lane uploads. It checks the local IPA again and returns after upload. Check processing in App Store Connect before assigning testers. Tester distribution, App Review submission and public release remain separate steps.
