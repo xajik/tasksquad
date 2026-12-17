@@ -153,12 +153,31 @@ type AgentState struct {
 func (s *AgentState) Transition(event AgentEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.transitionLocked(event)
+}
+
+// transitionLocked is Transition for callers that already hold s.mu.
+func (s *AgentState) transitionLocked(event AgentEvent) error {
 	next, ok := validTransitions[s.mode][event]
 	if !ok {
 		return fmt.Errorf("invalid transition: %s -[%s]-> ? (no rule defined)", s.mode, event)
 	}
 	s.mode = next
 	s.tuiBlocked = false
+	return nil
+}
+
+// StartLearning enters ModeLearning and queues its close steps under one lock, so
+// a Stop hook or heartbeat never sees the mode without the steps. On an invalid
+// transition nothing changes.
+func (s *AgentState) StartLearning(steps []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.transitionLocked(EventLearnStart); err != nil {
+		return err
+	}
+	s.pendingSteps = append([]string{}, steps...)
+	s.executedSteps = nil
 	return nil
 }
 
