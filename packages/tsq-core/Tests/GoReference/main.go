@@ -14,6 +14,7 @@ import (
     "time"
 
     "github.com/tasksquad/daemon/agent"
+    "github.com/tasksquad/daemon/agentsfile"
     "github.com/tasksquad/daemon/api"
     "github.com/tasksquad/daemon/config"
     "github.com/tasksquad/daemon/hooks"
@@ -110,6 +111,9 @@ func run() error {
             out["initial_prompt_args"] = initial.InitialPromptArgs(prompt)
         }
         return json.NewEncoder(os.Stdout).Encode(out)
+    case "agents-file":
+        // agents-file <workDir> <agentID>: review AGENTS.md as the daemon does at startup.
+        agentsfile.EnsureAll([]config.AgentConfig{{ID: os.Args[3], WorkDir: os.Args[2]}})
     case "rfc3339":
         // rfc3339 <unix seconds>: time.Local (from $TZ) formatted as Go writes timestamps.
         var seconds int64

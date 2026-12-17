@@ -183,7 +183,8 @@ enum HookCommands {
     }
 
     static let skillUsage = """
-    usage: tsq skill --name <name> --description <desc> [--file <path>]
+    usage: tsq skill push --name <name> --description <desc> [--file <path>]
+           tsq skill list | tsq skill get <name>
 
     Hint: Skill content must be a Markdown file with YAML frontmatter.
 
@@ -203,7 +204,17 @@ enum HookCommands {
     └──────────────────────────────────────────────────┘
     """
 
+    /// `tsq skill push|list|get`; a bare `tsq skill --name …` is the original push.
     static func skill(_ args: [String], _ c: CLIContext) async -> Int32 {
+        switch args.first {
+        case "push": return await skillPush(Array(args.dropFirst()), c)
+        case "list", "ls": return await AgentCommands.skillList(Array(args.dropFirst()), c)
+        case "get", "show": return await AgentCommands.skillGet(Array(args.dropFirst()), c)
+        default: return await skillPush(args, c)
+        }
+    }
+
+    private static func skillPush(_ args: [String], _ c: CLIContext) async -> Int32 {
         let flags = GoFlagSet("skill", output: c.stderr)
         flags.string("name", "", "skill name, e.g. tsq-my-skill (required)")
         flags.string("description", "", "one-line description (required)")
@@ -218,6 +229,11 @@ enum HookCommands {
             }
             content = data
         } else { content = c.stdin() }
+        // Inside a task session the push is authenticated as this agent's session.
+        if AgentClient.inSession(c) {
+            return await AgentCommands.skillPush(name: flags[string: "name"], description: flags[string: "description"],
+                                                 content: String(decoding: content, as: UTF8.self), c)
+        }
         return await post("/hooks/skill", port: flags[int: "port"], body: ["name": flags[string: "name"], "description": flags[string: "description"],
                                                                          "content": String(decoding: content, as: UTF8.self)], what: "pushing skill", c)
     }

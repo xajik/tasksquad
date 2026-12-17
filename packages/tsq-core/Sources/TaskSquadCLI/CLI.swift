@@ -117,11 +117,11 @@ public enum TSQCommandLine {
     /// Subcommands the Go `tsq` handles (everything else starts the daemon/app).
     public static let commands: Set<String> = [
         "projects", "agents", "tasks", "portals", "resources", "doctor", "init", "login", "logout", "sessions", "attach",
-        "logs", "pane", "screenshot", "send", "report", "send-image", "skill", "memory", "kb", "tags",
+        "logs", "pane", "screenshot", "send", "report", "send-image", "skill", "memory", "kb", "tags", "note", "notes",
     ]
     /// Implemented so far; the rest are still handled by the app's legacy paths.
     static let implemented: Set<String> = ["sessions", "attach", "logs", "pane", "screenshot", "send", "report", "send-image", "skill",
-                                           "memory", "kb", "tags", "login", "logout", "init",
+                                           "memory", "kb", "tags", "note", "notes", "login", "logout", "init",
                                            "projects", "agents", "tasks", "portals", "resources", "doctor"]
 
     public static func handles(_ arguments: [String]) -> Bool {
@@ -149,6 +149,7 @@ public enum TSQCommandLine {
         case "logout": return await AuthCommands.logout(context)
         case "init": return await AuthCommands.initialize(context)
         case "memory": return await KnowledgeCommands.memory(rest, context)
+        case "note", "notes": return await AgentCommands.note(rest, context)
         case "kb": return await KnowledgeCommands.kb(rest, context)
         case "tags": return await KnowledgeCommands.tags(rest, context)
         default:

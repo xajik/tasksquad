@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/tasksquad/daemon/cmd/agentclient"
 	"github.com/tasksquad/daemon/hookauth"
 )
 
@@ -65,7 +67,23 @@ func RunReport(args []string) error {
 	return nil
 }
 
+// RunSkill dispatches `tsq skill push|list|get`. A bare `tsq skill --name …`
+// is the original spelling of push and keeps working.
 func RunSkill(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "push":
+			return runSkillPush(args[1:])
+		case "list", "ls":
+			return runSkillList(args[1:])
+		case "get", "show":
+			return runSkillGet(args[1:])
+		}
+	}
+	return runSkillPush(args)
+}
+
+func runSkillPush(args []string) error {
 	fs := flag.NewFlagSet("skill", flag.ContinueOnError)
 	name := fs.String("name", "", "skill name, e.g. tsq-my-skill (required)")
 	description := fs.String("description", "", "one-line description (required)")
@@ -77,7 +95,8 @@ func RunSkill(args []string) error {
 	}
 
 	if *name == "" || *description == "" {
-		fmt.Fprintln(os.Stderr, "usage: tsq skill --name <name> --description <desc> [--file <path>]")
+		fmt.Fprintln(os.Stderr, "usage: tsq skill push --name <name> --description <desc> [--file <path>]")
+		fmt.Fprintln(os.Stderr, "       tsq skill list | tsq skill get <name>")
 		fmt.Fprintln(os.Stderr, "\nHint: Skill content must be a Markdown file with YAML frontmatter.")
 		fmt.Fprintln(os.Stderr, "\nExpected Skill Format (SKILL.md):")
 		fmt.Fprintln(os.Stderr, "┌──────────────────────────────────────────────────┐")
@@ -117,6 +136,18 @@ func RunSkill(args []string) error {
 		"description": *description,
 		"content":     string(content),
 	}
+
+	// Inside a task session the push is authenticated as this agent's session.
+	if agentclient.InSession() {
+		resp, err := agentclient.Call(http.MethodPost, "/agent/skills", payload)
+		if err != nil {
+			agentclient.Fail(err)
+		}
+		out, _ := json.Marshal(resp)
+		fmt.Printf("HTTP 200: %s\n", out)
+		return nil
+	}
+
 	body, _ := json.Marshal(payload)
 
 	url := fmt.Sprintf("http://localhost:%d/hooks/skill", *port)
@@ -140,5 +171,57 @@ func RunSkill(args []string) error {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		os.Exit(1)
 	}
+	return nil
+}
+
+func runSkillList(args []string) error {
+	fs := flag.NewFlagSet("skill list", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "print the raw JSON response")
+	fs.Parse(args) //nolint:errcheck
+	resp, err := agentclient.Call(http.MethodGet, "/agent/skills", nil)
+	if err != nil {
+		agentclient.Fail(err)
+	}
+	if *asJSON {
+		agentclient.PrintJSON(resp)
+		return nil
+	}
+	for _, s := range agentclient.Items(resp, "skills") {
+		line := agentclient.Str(s, "name")
+		if d := agentclient.Str(s, "description"); d != "" {
+			line += " — " + d
+		}
+		if a := agentclient.Str(s, "agent_name"); a != "" {
+			line += " (by " + a + ")"
+		}
+		fmt.Println(line)
+	}
+	return nil
+}
+
+func runSkillGet(args []string) error {
+	fs := flag.NewFlagSet("skill get", flag.ExitOnError)
+	asJSON := fs.Bool("json", false, "print the raw JSON response")
+	var name string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		name, args = args[0], args[1:]
+	}
+	fs.Parse(args) //nolint:errcheck
+	if name == "" {
+		name = fs.Arg(0)
+	}
+	if name == "" {
+		fmt.Fprintln(os.Stderr, "usage: tsq skill get <name> [--json]")
+		os.Exit(1)
+	}
+	resp, err := agentclient.Call(http.MethodGet, "/agent/skills/"+url.PathEscape(name), nil)
+	if err != nil {
+		agentclient.Fail(err)
+	}
+	if *asJSON {
+		agentclient.PrintJSON(resp)
+		return nil
+	}
+	fmt.Println(agentclient.Str(resp, "content"))
 	return nil
 }

@@ -252,6 +252,7 @@ func (a *Agent) autoCloseAndReset(expectedSession string) {
 // handleReset kills any running tmux session and returns the agent to idle.
 func (a *Agent) handleReset() {
 	a.st.mu.Lock()
+	a.revokeAgentToken(a.st.taskID)
 	sess := a.st.tmuxSession
 	fifo := a.st.fifoPath
 	pw := a.st.stdinWrite
@@ -287,6 +288,7 @@ func (a *Agent) handleReset() {
 // (the server already closed the session and task).
 func (a *Agent) closeSession(cfg *config.Config) {
 	a.st.mu.Lock()
+	a.revokeAgentToken(a.st.taskID)
 	sess := a.st.tmuxSession
 	fifo := a.st.fifoPath
 	runLog := a.st.runLog

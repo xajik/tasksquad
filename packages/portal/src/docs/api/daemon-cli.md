@@ -97,13 +97,34 @@ Bootstrap the knowledge base for the current project from scratch.
 See [Dreaming](../concepts/dreaming) for the full lifecycle, including how the knowledge base is
 kept up to date automatically after this first bootstrap.
 
+## Agent Commands (inside a task session)
+
+When the daemon starts a provider for a task, it gives that process its own session credential in `TSQ_AGENT_TOKEN`. `tsq note`, `tsq skill` and `tsq memory --scope global` running inside the session send it to the daemon's loopback `/agent/*` API. The daemon works out the agent and task from the token, never from the request, and forwards the call as that agent. What the agent writes is saved in its project and labeled with the agent's name in the portal and apps.
+
+- The token is bound to one agent and one task. It stops working the moment that task's process ends (completed, detached, closed or reset), and it can't be used for provider hooks.
+- Only SHA-256 hashes are stored, in `~/.tasksquad/agent-sessions.json` (owner-only). The Go and Swift daemons share this file.
+- Commands never take an agent or project ID. Outside a session they fail with "not inside a TaskSquad task session".
+
+### `AGENTS.md` in the work directory
+When the daemon starts with a newly added agent, it reviews `AGENTS.md` in the root of that agent's `work_dir`. If the file is missing, the daemon creates it. If it exists, the daemon appends a short section listing these commands and leaves the rest of the file unchanged.
+
+- The section sits between `<!-- BEGIN TASKSQUAD … -->` and `<!-- END TASKSQUAD -->`. Daemon updates refresh it in place, so put your own text outside the markers.
+- If you delete the section, it stays deleted until you add another agent to the same directory.
+- Commit the change if you want your whole team to have it.
+
+### `tsq note create|list|get`
+- `tsq note create --title <text> [--tags a,b] [--file <path>]` creates a note. Content comes from `--file`, or from stdin.
+- `tsq note list [--query <text>] [--limit N]` and `tsq note get <note-id>` read the project's notes.
+- Add `--json` for raw output.
+
 ## Skill Management
 
-### `tsq skill`
-Push a new skill definition to the daemon.
+### `tsq skill push|list|get`
+Save or read a skill definition.
 
 - **Flags**: `--name` (must start with `tsq-`), `--description`, `--file`.
-- **Usage**: `tsq skill --name tsq-my-skill --description "Description" --file ./skill.md`
+- **Usage**: `tsq skill push --name tsq-my-skill --description "Description" --file ./skill.md`. The older `tsq skill --name …` still works.
+- `tsq skill list` and `tsq skill get <name>` read the project's skills and the default skills. Inside a task session, a pushed skill is attributed to the agent.
 
 **Skill File Format**:
 Skills should be Markdown with YAML frontmatter:
@@ -130,7 +151,8 @@ Save a memory entry — a fact about the project, as opposed to a reusable skill
 - **`--scope local`**: writes directly to `<work_dir>/.tsq/memory/<category>/` — no network
   call, works offline. Never leaves the machine.
 - **`--scope global`**: pushes to the team's shared memory in the cloud via `POST
-  /daemon/memory`, visible to every agent on the team.
+  /daemon/memory`, visible to every agent on the team. Inside a task session it uses the
+  session credential, and the entry records the agent and task that wrote it.
 - **Usage**:
   ```bash
   tsq memory push --scope global --category architecture \

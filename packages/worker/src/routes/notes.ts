@@ -1,6 +1,7 @@
 import { ulid } from 'ulidx'
 import { json, err } from '../auth.js'
-import type { Env, AuthContext } from '../types.js'
+import type { Env, AuthContext, DaemonContext } from '../types.js'
+import { sessionTaskId } from './helpers.js'
 import { bumpInboxVersion } from '../inbox_version.js'
 import { TaskStatus, MessageType } from '../statuses.js'
 
@@ -33,9 +34,10 @@ export async function list(req: Request, env: Env, _ctx: unknown, auth: AuthCont
 
   const notes = await env.DB
     .prepare(`
-      SELECT n.id, n.team_id, n.author_id, n.title, n.content, n.created_at, n.updated_at, n.archived_at,
+      SELECT n.id, n.team_id, n.author_id, n.agent_id, a.name AS agent_name, n.title, n.content, n.created_at, n.updated_at, n.archived_at,
              json_group_array(t.name) FILTER (WHERE t.name IS NOT NULL) as tags
       FROM notes n
+      LEFT JOIN agents a ON a.id = n.agent_id
       LEFT JOIN note_tags nt ON n.id = nt.note_id
       LEFT JOIN tags t ON nt.tag_id = t.id
       WHERE n.team_id = ? AND (? = 1 AND n.archived_at IS NOT NULL OR ? = 0 AND n.archived_at IS NULL)
@@ -72,25 +74,27 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
       .bind(id, teamId, auth.userId, title, content, now, now)
   ])
 
-  if (tags && tags.length > 0) {
-    for (const tagName of tags) {
-      // Upsert tag
-      let tagId = ulid()
-      try {
-        await env.DB.prepare('INSERT INTO tags (id, team_id, name, created_at) VALUES (?, ?, ?, ?)')
-          .bind(tagId, teamId, tagName, now)
-          .run()
-      } catch (e) {
-        // Tag exists, fetch ID
-        const existing = await env.DB.prepare('SELECT id FROM tags WHERE team_id = ? AND name = ?').bind(teamId, tagName).first<{ id: string }>()
-        if (existing) tagId = existing.id
-      }
-      // Link
-      await env.DB.prepare('INSERT INTO note_tags (note_id, tag_id) VALUES (?, ?)').bind(id, tagId).run()
-    }
-  }
+  await linkTags(env.DB, teamId, id, tags, now)
 
   return json({ id, title, content, created_at: now, updated_at: now, tags: tags || [] }, 201)
+}
+
+async function linkTags(db: D1Database, teamId: string, noteId: string, tags: string[] | undefined, now: number) {
+  for (const tagName of tags ?? []) {
+    // Upsert tag
+    let tagId = ulid()
+    try {
+      await db.prepare('INSERT INTO tags (id, team_id, name, created_at) VALUES (?, ?, ?, ?)')
+        .bind(tagId, teamId, tagName, now)
+        .run()
+    } catch (e) {
+      // Tag exists, fetch ID
+      const existing = await db.prepare('SELECT id FROM tags WHERE team_id = ? AND name = ?').bind(teamId, tagName).first<{ id: string }>()
+      if (existing) tagId = existing.id
+    }
+    // Link
+    await db.prepare('INSERT INTO note_tags (note_id, tag_id) VALUES (?, ?)').bind(noteId, tagId).run()
+  }
 }
 
 export async function get(req: Request, env: Env, _ctx: unknown, auth: AuthContext): Promise<Response> {
@@ -103,8 +107,9 @@ export async function get(req: Request, env: Env, _ctx: unknown, auth: AuthConte
 
   const note = await env.DB
     .prepare(`
-      SELECT n.*, json_group_array(t.name) FILTER (WHERE t.name IS NOT NULL) as tags
+      SELECT n.*, a.name AS agent_name, json_group_array(t.name) FILTER (WHERE t.name IS NOT NULL) as tags
       FROM notes n
+      LEFT JOIN agents a ON a.id = n.agent_id
       LEFT JOIN note_tags nt ON n.id = nt.note_id
       LEFT JOIN tags t ON nt.tag_id = t.id
       WHERE n.id = ? AND n.team_id = ?
@@ -426,4 +431,78 @@ export async function convertToInbox(req: Request, env: Env, _ctx: unknown, auth
   await bumpInboxVersion(env, agent_id)
 
   return json({ task_id: taskId })
+}
+
+// ─── Daemon (agent session) routes ───────────────────────────────────────────
+// Reached through the daemon's /agent/notes proxy, which authenticates the
+// calling session and sends X-TSQ-Agent for it. Team and agent come from the
+// DaemonContext, never from the body; the note's author_id is the user whose
+// daemon made the call, agent_id the agent that wrote it.
+
+const MAX_AGENT_NOTE_BYTES = 200_000
+const MAX_AGENT_NOTE_TAGS = 20
+
+export async function daemonCreate(req: Request, env: Env, _ctx: unknown, d: DaemonContext): Promise<Response> {
+  const body = await req.json<{ title?: unknown; content?: unknown; tags?: unknown }>().catch(() => null)
+  const title = typeof body?.title === 'string' ? body.title.trim() : ''
+  const content = typeof body?.content === 'string' ? body.content : ''
+  if (!title) return err('missing_fields', 400)
+  if (title.length > 300 || new TextEncoder().encode(content).length > MAX_AGENT_NOTE_BYTES) return err('too_large', 413)
+  const rawTags = body?.tags ?? []
+  if (!Array.isArray(rawTags) || rawTags.length > MAX_AGENT_NOTE_TAGS ||
+      rawTags.some(t => typeof t !== 'string' || !t.trim() || t.length > 50)) return err('invalid_tags', 400)
+  const tags = [...new Set((rawTags as string[]).map(t => t.trim()))]
+
+  const id = ulid()
+  const now = Date.now()
+  const taskId = await sessionTaskId(req, env.DB, d.teamId, d.agentId)
+  await env.DB
+    .prepare('INSERT INTO notes (id, team_id, author_id, agent_id, task_id, title, content, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, d.teamId, d.userId, d.agentId, taskId, title, content, now, now)
+    .run()
+  await linkTags(env.DB, d.teamId, id, tags, now)
+
+  return json({ id, title, content, tags, agent_id: d.agentId, task_id: taskId, created_at: now, updated_at: now }, 201)
+}
+
+export async function daemonList(req: Request, env: Env, _ctx: unknown, d: DaemonContext): Promise<Response> {
+  const url = new URL(req.url)
+  const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '20') || 20, 1), 100)
+  const q = url.searchParams.get('q')?.trim()
+  const like = q ? `%${q}%` : null
+  const rows = await env.DB
+    .prepare(`
+      SELECT n.id, n.title, substr(n.content, 1, 280) AS excerpt, n.author_id, n.agent_id, a.name AS agent_name,
+             n.created_at, n.updated_at
+      FROM notes n
+      LEFT JOIN agents a ON a.id = n.agent_id
+      WHERE n.team_id = ? AND n.archived_at IS NULL
+        AND (? IS NULL OR n.title LIKE ? OR n.content LIKE ?)
+      ORDER BY n.updated_at DESC
+      LIMIT ?
+    `)
+    .bind(d.teamId, like, like, like, limit)
+    .all()
+  return json({ notes: rows.results })
+}
+
+export async function daemonGet(req: Request, env: Env, _ctx: unknown, d: DaemonContext): Promise<Response> {
+  const noteId = new URL(req.url).pathname.split('/')[3] // /daemon/notes/:noteId
+  const note = await env.DB
+    .prepare(`
+      SELECT n.id, n.title, n.content, n.author_id, n.agent_id, a.name AS agent_name, n.task_id,
+             n.created_at, n.updated_at, n.archived_at,
+             json_group_array(t.name) FILTER (WHERE t.name IS NOT NULL) as tags
+      FROM notes n
+      LEFT JOIN agents a ON a.id = n.agent_id
+      LEFT JOIN note_tags nt ON n.id = nt.note_id
+      LEFT JOIN tags t ON nt.tag_id = t.id
+      WHERE n.id = ? AND n.team_id = ?
+      GROUP BY n.id
+    `)
+    .bind(noteId, d.teamId)
+    .first<any>()
+  if (!note) return err('not_found', 404)
+  note.tags = JSON.parse(note.tags || '[]')
+  return json(note)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/tasksquad/daemon/analytics"
 	"github.com/tasksquad/daemon/config"
 	"github.com/tasksquad/daemon/logger"
+	"github.com/tasksquad/daemon/sessionauth"
 	"github.com/tasksquad/daemon/tasklog"
 )
 
@@ -167,6 +168,7 @@ func (a *Agent) internalComplete(cfg *config.Config, status, sessionID, agentID,
 	a.st.mu.Unlock()
 
 	a.closeProcessResources(status, sess, fifo, pw, pid, outputDone)
+	a.revokeAgentToken(taskID)
 
 	// Close terminal relay after output is fully drained.
 	if a.relayConn != nil {
@@ -297,6 +299,7 @@ func (a *Agent) detach(cfg *config.Config, resumeFailed bool) {
 	a.st.mu.Unlock()
 
 	a.closeProcessResources(string(agentmode.StatusDetached), sess, fifo, pw, 0, outputDone)
+	a.revokeAgentToken(taskID)
 	if a.relayConn != nil {
 		a.relayConn.Close()
 		a.relayConn = nil
@@ -351,4 +354,10 @@ func (a *Agent) detach(cfg *config.Config, resumeFailed bool) {
 	a.st.notifyPosted = false
 	a.st.completing = false
 	a.st.mu.Unlock()
+}
+
+// revokeAgentToken ends the TSQ_AGENT_TOKEN of the process that ran taskID, so
+// `tsq note|skill|memory` stop working the moment that process is gone.
+func (a *Agent) revokeAgentToken(taskID string) {
+	sessionauth.Default().RevokeTask(a.Config.ID, taskID)
 }

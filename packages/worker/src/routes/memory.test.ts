@@ -141,7 +141,7 @@ class FakeDB {
       this.tags.push({ id, team_id: teamId, name, created_at: createdAt })
       return { meta: { changes: 1 } }
     }
-    if (sql === 'INSERT INTO memory (id, team_id, agent_id, category, title, content, created_at, updated_at, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)') {
+    if (sql === 'INSERT INTO memory (id, team_id, agent_id, category, title, content, created_at, updated_at, created_by_user_id, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)') {
       const [id, teamId, agentId, category, title, content, createdAt, updatedAt, createdBy] = args as [string, string, string | null, string, string, string, number, number, string]
       this.memory.push({ id, team_id: teamId, agent_id: agentId, category, title, content, created_at: createdAt, updated_at: updatedAt, created_by_user_id: createdBy })
       return { meta: { changes: 1 } }

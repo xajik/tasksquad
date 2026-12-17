@@ -18,6 +18,19 @@ Run `tsq doctor` to inspect the local installation. Run `tsq login` before cloud
 
 Specify the project ID for every mutation. Prefer `--file` for multiline message bodies. `wait` accepts a bounded `--timeout`; inspect exit status and task state before retrying a mutation.
 
+## Inside a task session
+
+When you run as a TaskSquad agent, your session has its own credential (`TSQ_AGENT_TOKEN`). These commands use it automatically: whatever you create is saved in your project and attributed to you. Never pass an agent or project ID, and never print or copy the token. The credential stops working when your task's session ends.
+
+- `tsq note create --title <text> [--tags a,b] [--file <path>]` saves a note. Content is read from `--file` or stdin.
+- `tsq note list [--query <text>] [--limit N]` and `tsq note get <note-id>` read your project's notes.
+- `tsq skill push --name tsq-<name> --description <text> [--file <path>]` saves a reusable skill. The name must start with `tsq-`.
+- `tsq skill list` and `tsq skill get <name>` read skills.
+- `tsq memory push --scope global --category <personal|preferences|structure|architecture|events> --title <text> [--tags a,b] [--file <path>]` saves project memory.
+- `tsq memory search <query>` searches project memory.
+
+Add `--json` for machine-readable output. Outside a task session these commands fail with "not inside a TaskSquad task session".
+
 ## Local daemon commands
 
 `tsq init`, `tsq login`, `tsq logout`, `tsq sessions`, `tsq attach`, `tsq pane`, `tsq send`, `tsq logs`, `tsq memory`, and `tsq kb` manage the local daemon or project files. See the installed `tsq --help` and project documentation for exact flags.

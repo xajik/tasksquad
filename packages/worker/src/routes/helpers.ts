@@ -32,6 +32,19 @@ export async function requireMaintainer(db: D1Database, teamId: string, userId: 
   return !!row
 }
 
+// X-TSQ-Task is sent by the daemon's /agent/* proxy with the task the calling
+// session belongs to. It is attribution only, so it is kept only when the task
+// really belongs to the authenticated agent and team; anything else becomes NULL.
+export async function sessionTaskId(req: Request, db: D1Database, teamId: string, agentId: string): Promise<string | null> {
+  const taskId = req.headers.get('X-TSQ-Task')?.trim()
+  if (!taskId) return null
+  const row = await db
+    .prepare('SELECT 1 FROM tasks WHERE id = ? AND agent_id = ? AND team_id = ?')
+    .bind(taskId, agentId, teamId)
+    .first()
+  return row ? taskId : null
+}
+
 export async function contentEtag(content: string): Promise<string> {
   const enc = new TextEncoder()
   const buf = await crypto.subtle.digest('SHA-256', enc.encode(content))

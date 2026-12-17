@@ -63,6 +63,17 @@ enum KnowledgeCommands {
                 return 0
             } catch { c.printError("error writing local memory: \(error.localizedDescription)"); return 1 }
         }
+        // Inside a task session the push is authenticated as this agent's session;
+        // outside one (a human at a terminal) it falls back to the work_dir match.
+        if AgentClient.inSession(c) {
+            do {
+                let response = try await AgentClient.call("POST", "/agent/memory", body: .object([
+                    "category": .string(category), "title": .string(title), "content": .string(content),
+                    "tags": .array(tags.map(GoJSONValue.string))]), c)
+                c.print("HTTP 200: \(GoJSON.encode(response))")
+                return 0
+            } catch { c.printError("error pushing memory: \(describe(error))"); return 1 }
+        }
         let configuration: DaemonConfiguration
         do { configuration = try c.loadConfiguration() } catch { c.printError("error loading config: \(error.localizedDescription)"); return 1 }
         let agentID = c.currentAgentID(configuration)
@@ -92,11 +103,16 @@ enum KnowledgeCommands {
         let local = LocalKnowledge.searchMemory(workDir: c.workingDirectory, query: query)
         var global: [KnowledgeEntry] = [], globalError: String?
         do {
-            let configuration = try c.loadConfiguration()
-            let agentID = c.currentAgentID(configuration)
-            guard !agentID.isEmpty else { throw ConfigurationError("current directory doesn't match any configured agent's work_dir") }
             let escaped = GoJSON.queryEscape(query)
-            let response = try await request("GET", "/daemon/memory/search?q=" + escaped, agentID: agentID, configuration, c)
+            let response: JSONValue
+            if AgentClient.inSession(c) {
+                response = try await AgentClient.call("GET", "/agent/memory/search?q=" + escaped, c)
+            } else {
+                let configuration = try c.loadConfiguration()
+                let agentID = c.currentAgentID(configuration)
+                guard !agentID.isEmpty else { throw ConfigurationError("current directory doesn't match any configured agent's work_dir") }
+                response = try await request("GET", "/daemon/memory/search?q=" + escaped, agentID: agentID, configuration, c)
+            }
             for item in response["memory"]?.array ?? [] {
                 guard case .object = item else { continue }
                 var content = (item["content"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

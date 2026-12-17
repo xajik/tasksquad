@@ -1023,6 +1023,11 @@ export function NoteDetail({ teamId }: { teamId: string }) {
               Archived
             </Badge>
           )}
+          {note?.agent_name && (
+            <Badge variant="secondary" className="shrink-0 text-[10px]">
+              by {note.agent_name}
+            </Badge>
+          )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <span className="text-xs text-muted-foreground mr-2 hidden sm:inline">

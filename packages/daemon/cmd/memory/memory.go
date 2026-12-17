@@ -22,6 +22,7 @@ import (
 	"github.com/tasksquad/daemon/agentctx"
 	"github.com/tasksquad/daemon/api"
 	"github.com/tasksquad/daemon/auth"
+	"github.com/tasksquad/daemon/cmd/agentclient"
 	"github.com/tasksquad/daemon/config"
 	"github.com/tasksquad/daemon/memory"
 )
@@ -120,6 +121,20 @@ func pushLocal(category, title, content string, tags []string) {
 }
 
 func pushGlobal(category, title, content string, tags []string) {
+	// Inside a task session the push is authenticated as this agent's session;
+	// outside one (a human at a terminal) it falls back to the work_dir match.
+	if agentclient.InSession() {
+		resp, err := agentclient.Call("POST", "/agent/memory", map[string]any{
+			"category": category, "title": title, "content": content, "tags": tags,
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error pushing memory: %v\n", err)
+			os.Exit(1)
+		}
+		body, _ := json.Marshal(resp)
+		fmt.Printf("HTTP 200: %s\n", body)
+		return
+	}
 	cfg, err := config.Load(config.DefaultPath())
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error loading config: %v\n", err)
@@ -196,6 +211,13 @@ func runSearch(args []string) error {
 }
 
 func searchGlobal(query, workDir string) ([]memory.Entry, error) {
+	if agentclient.InSession() {
+		resp, err := agentclient.Call("GET", "/agent/memory/search?q="+url.QueryEscape(query), nil)
+		if err != nil {
+			return nil, err
+		}
+		return globalEntries(resp), nil
+	}
 	cfg, err := config.Load(config.DefaultPath())
 	if err != nil {
 		return nil, err
@@ -215,6 +237,10 @@ func searchGlobal(query, workDir string) ([]memory.Entry, error) {
 		return nil, err
 	}
 
+	return globalEntries(resp), nil
+}
+
+func globalEntries(resp map[string]any) []memory.Entry {
 	raw, _ := resp["memory"].([]any)
 	entries := make([]memory.Entry, 0, len(raw))
 	for _, item := range raw {
@@ -222,7 +248,7 @@ func searchGlobal(query, workDir string) ([]memory.Entry, error) {
 			entries = append(entries, globalEntryFromMap(m))
 		}
 	}
-	return entries, nil
+	return entries
 }
 
 // globalEntryFromMap converts one row of /daemon/memory/search's response

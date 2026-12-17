@@ -11,6 +11,8 @@ struct CustomerNoteDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 Text(record.title).font(Theme.title).textSelection(.enabled)
+                // Written by an agent from its session (`tsq note create`).
+                if !record.text("agent_name").isEmpty { Badge("by " + record.text("agent_name")) }
                 if !record.strings("tags").isEmpty {
                     HStack(spacing: 6) { ForEach(record.strings("tags"), id: \.self) { Badge("#" + $0) } }
                 }

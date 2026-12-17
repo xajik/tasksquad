@@ -211,3 +211,37 @@ func PutBytes(url string, data []byte) error {
 	}
 	return nil
 }
+
+// Do sends a request to the worker as agentID and returns the raw status and
+// body without treating non-2xx as an error, so a caller can relay the
+// worker's answer (used by the hook server's /agent/* proxy). extra adds
+// headers such as X-TSQ-Task.
+func Do(cfg *config.Config, token, agentID, method, path string, body []byte, extra map[string]string) (int, []byte, error) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, cfg.Server.URL+path, reader)
+	if err != nil {
+		return 0, nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if agentID != "" {
+		req.Header.Set("X-TSQ-Agent", agentID)
+	}
+	for k, v := range extra {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	return resp.StatusCode, b, err
+}

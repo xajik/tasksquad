@@ -6,11 +6,11 @@
       "kind": "skills",
       "name": "tsq-cli-commands",
       "path": "tsq-cli-commands.md",
-      "version": 1,
+      "version": 2,
       "is_default": true,
       "auto_install": false,
       "dependencies": [],
-      "etag": "e33c5b265d7e431b16662fa5a9163fd8b7e3b621b764810079115e2534ca4198"
+      "etag": "7d35b6495b8e9bcb4e25703a2b308b0c32c2a00a56a41fae82733cd367721424"
     },
     {
       "kind": "skills",
@@ -28,21 +28,21 @@
       "kind": "skills",
       "name": "tsq-end-session-learning",
       "path": "tsq-end-session-learning.md",
-      "version": 1,
+      "version": 2,
       "is_default": true,
       "auto_install": false,
       "dependencies": [],
-      "etag": "eee2774f15ad46e015cad28d291e96af89a338aade921c8b36eaff0b7acac61f"
+      "etag": "b0c5693d0dbd8703680e08a4cc7d07cfa92dd83fc0172883d4d8a4a7b1da6580"
     },
     {
       "kind": "skills",
       "name": "tsq-end-session-memory",
       "path": "tsq-end-session-memory.md",
-      "version": 1,
+      "version": 2,
       "is_default": true,
       "auto_install": false,
       "dependencies": [],
-      "etag": "ef4cbdb463e04242b580c9080e65808429083f943db38cdc09ee73f2642392cb"
+      "etag": "c3a9e058175554194d5c01d7ea08da39893402461777d47e0b90ae0807bc0c0c"
     },
     {
       "kind": "skills",

@@ -17,6 +17,7 @@ import (
 	"github.com/tasksquad/daemon/kb"
 	"github.com/tasksquad/daemon/logger"
 	"github.com/tasksquad/daemon/provider"
+	"github.com/tasksquad/daemon/sessionauth"
 	"github.com/tasksquad/daemon/tasklog"
 	"github.com/tasksquad/daemon/tmux"
 )
@@ -325,6 +326,13 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 	// to appear in the prompt text itself.
 	provEnv := append(a.prov.Env(cfg.Hooks.Port), fmt.Sprintf("TSQ_TASK_ID=%s", taskID), "TSQ_AGENT_ID="+a.Config.ID)
 	provEnv = append(provEnv, hookauth.Env(cfg.Hooks.Port)...)
+	// TSQ_AGENT_TOKEN is this process's own identity for `tsq note|skill|memory`
+	// (hooks /agent/*): bound to this agent and task, revoked when it ends.
+	if token, err := sessionauth.Default().Mint(a.Config.ID, taskID, sessionID); err != nil {
+		logger.Warn(fmt.Sprintf("[%s] agent session token unavailable: %v", a.Config.Name, err))
+	} else {
+		provEnv = append(provEnv, sessionauth.EnvVar+"="+token, fmt.Sprintf("%s=%d", sessionauth.PortEnvVar, cfg.Hooks.Port))
+	}
 	if len(provEnv) > 0 {
 		cmd.Env = append(os.Environ(), provEnv...)
 	} else {

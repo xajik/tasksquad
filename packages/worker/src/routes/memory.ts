@@ -1,7 +1,7 @@
 import { ulid } from 'ulidx'
 import { json, err } from '../auth.js'
 import type { Env, AuthContext, DaemonContext } from '../types.js'
-import { requireMember } from './helpers.js'
+import { requireMember, sessionTaskId } from './helpers.js'
 
 // ─── Memory ──────────────────────────────────────────────────────────────────
 // Global-scope only — local-scope memory lives in the daemon's <work_dir>/.tsq/memory/
@@ -215,10 +215,11 @@ export async function daemonPush(req: Request, env: Env, _ctx: unknown, d: Daemo
     tagIds.push(result)
   }
 
+  const taskId = await sessionTaskId(req, env.DB, teamId, agentId)
   const id = ulid()
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO memory (id, team_id, agent_id, category, title, content, created_at, updated_at, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, teamId, agentId, category, title.trim(), content, now, now, d.userId),
+    env.DB.prepare('INSERT INTO memory (id, team_id, agent_id, category, title, content, created_at, updated_at, created_by_user_id, task_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, teamId, agentId, category, title.trim(), content, now, now, d.userId, taskId),
     ...tagIds.map(tagId =>
       env.DB.prepare('INSERT INTO memory_tags (memory_id, tag_id) VALUES (?, ?)').bind(id, tagId)
     ),

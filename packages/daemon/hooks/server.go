@@ -141,6 +141,7 @@ type Poller interface {
 //	POST /hooks/skill              — agent pushes a learned skill
 //	POST /hooks/supervisor         — supervisor verdict
 //	POST /hooks/trigger-supervisor — manual supervisor trigger from portal
+//	GET|POST /agent/*              — agent calls from inside a session (agent_api.go)
 func StartHookServer(cfg *config.Config, agents []Agent, reporter SupervisorReporter, ctrl Poller) error {
 	token, err := hookauth.LoadOrCreate(cfg.Hooks.Port)
 	if err != nil {
@@ -176,7 +177,10 @@ func NewHandler(cfg *config.Config, agents []Agent, reporter SupervisorReporter,
 	mux.HandleFunc("/hooks/trigger-supervisor", srv.handleTriggerSupervisor)
 	mux.HandleFunc("/hooks/attach", srv.handleAttach)
 
-	return authenticateHooks(mux, token)
+	root := http.NewServeMux()
+	root.Handle("/agent/", srv.agentRoutes())
+	root.Handle("/", authenticateHooks(mux, token))
+	return root
 }
 
 func (s *hookServer) runtimes() []Agent {

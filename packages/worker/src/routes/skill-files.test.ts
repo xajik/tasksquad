@@ -52,9 +52,11 @@ describe('skill files in D1', () => {
     const db = await mf.getD1Database('DB')
     env = { DB: db } as unknown as Env
     const migrations = ['0022_skills', '0023_skills_version', '0068_skill_files'].map(f => readFileSync(`migrations/${f}.sql`, 'utf8')).join('\n')
+      // The skills part of 0068_agent_authorship: notes and memory don't exist here.
+      + '\nALTER TABLE skills ADD COLUMN agent_id TEXT; ALTER TABLE skills ADD COLUMN task_id TEXT;'
     const schema = `CREATE TABLE teams (id TEXT PRIMARY KEY); CREATE TABLE users (id TEXT PRIMARY KEY);
-      CREATE TABLE agents (id TEXT, team_id TEXT); CREATE TABLE team_members (team_id TEXT, user_id TEXT, role TEXT);
-      INSERT INTO teams VALUES ('t1'); INSERT INTO users VALUES ('u1'); INSERT INTO agents VALUES ('a1', 't1');
+      CREATE TABLE agents (id TEXT, team_id TEXT, name TEXT); CREATE TABLE tasks (id TEXT, agent_id TEXT, team_id TEXT); CREATE TABLE team_members (team_id TEXT, user_id TEXT, role TEXT);
+      INSERT INTO teams VALUES ('t1'); INSERT INTO users VALUES ('u1'); INSERT INTO agents VALUES ('a1', 't1', 'Agent');
       INSERT INTO team_members VALUES ('t1', 'u1', 'owner');`
     for (const statement of (schema + migrations).replace(/--.*/g, '').split(';')) if (statement.trim()) await db.prepare(statement).run()
   })

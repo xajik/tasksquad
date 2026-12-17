@@ -36,9 +36,11 @@ export function SkillCard({
 }) {
   const isProtected = !!skill.is_default
   const autoInstall = !!skill.auto_install
-  const authorLabel = skill.author_id !== null
-    ? (members.get(skill.author_id) ?? skill.author_id.slice(0, 8))
-    : (!isProtected ? 'Agent' : null)
+  const authorLabel = skill.agent_name
+    ? skill.agent_name
+    : skill.author_id !== null
+      ? (members.get(skill.author_id) ?? skill.author_id.slice(0, 8))
+      : (!isProtected ? 'Agent' : null)
 
   return (
     <Card className="cursor-pointer hover:border-primary/50 transition-all hover:shadow-sm group" onClick={onClick}>
@@ -125,9 +127,11 @@ export function SkillDetail({
   const [copied, setCopied] = useState(false)
 
   const isProtected = !!skill.is_default
-  const authorLabel = skill.author_id !== null
-    ? (members.get(skill.author_id) ?? skill.author_id.slice(0, 8))
-    : (!isProtected ? 'Agent' : null)
+  const authorLabel = skill.agent_name
+    ? skill.agent_name
+    : skill.author_id !== null
+      ? (members.get(skill.author_id) ?? skill.author_id.slice(0, 8))
+      : (!isProtected ? 'Agent' : null)
 
   function show(s: Skill) {
     setFullSkill(s)

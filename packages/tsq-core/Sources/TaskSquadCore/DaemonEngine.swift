@@ -98,11 +98,14 @@ public actor DaemonEngine {
                                                 deviceID: (try? paths.deviceID()) ?? "", appVersion: appVersion, transport: transport)
         self.appVersion = appVersion
         self.relayServerURL = relayServerURL ?? configuration.server.url
+        sessionAuth = AgentSessionAuth(paths: paths)
     }
     /// Where the TerminalRelay lives: the API server (tests point it elsewhere).
     private let relayServerURL: String
     private let appVersion: String
     private var hookCapability = ""
+    /// TSQ_AGENT_TOKEN credentials of running sessions (Go: sessionauth.Default()).
+    private let sessionAuth: AgentSessionAuth
 
     public func start() async throws {
         guard !running, !stopping else { return }
@@ -144,6 +147,8 @@ public actor DaemonEngine {
                 return try await self.post(agentID: agentID, path: path, body: body)
             },
             log: { [weak self] message in self?.fail(message) })
+        // Before the first poll, so a new agent's first task already sees AGENTS.md.
+        AgentsFile.ensureAll(agents: configuration.agents, paths: paths)
         await poller.start()
         // Server-managed skills, sub-agents and commands (Go: skills/agents/commands StartSync).
         let sync = ResourceSync(api: api, tokens: tokens, paths: paths, agents: configuration.agents) { [weak self] message in self?.fail(message) }
@@ -506,6 +511,11 @@ public actor DaemonEngine {
             environment["TSQ_AGENT_ID"] = agent.configuration.id
             environment["TSQ_TASK_ID"] = taskID
             environment["TSQ_HOOK_TOKEN"] = hookCapability
+            // This process's own identity for `tsq note|skill|memory` (hooks /agent/*).
+            do {
+                environment[AgentSessionAuth.environmentVariable] = try sessionAuth.mint(agentID: serverID(agentID), taskID: taskID, sessionID: sessionID)
+                environment[AgentSessionAuth.portEnvironmentVariable] = String(configuration.hooks.port)
+            } catch { Log.warn("[\(name)] agent session token unavailable: \(error.localizedDescription)") }
             environment.merge(provider.environment) { _, new in new }
             if provider.interactive {
                 status = try await runInteractive(agentID: agentID, generation: generation, sessionID: sessionID,
@@ -540,6 +550,8 @@ public actor DaemonEngine {
             }
         } catch is CancellationError { status = .cancelled }
         catch { if Task.isCancelled { status = .cancelled } else { report(error) } }
+        // The provider process is gone: its TSQ_AGENT_TOKEN stops working.
+        sessionAuth.revokeTask(agentID: agent.configuration.id, taskID: taskID)
         let cleanup = Task { await self.complete(agentID: agentID, generation: generation, status: status) }
         await cleanup.value
         try? await artifacts?.close()
@@ -566,6 +578,8 @@ public actor DaemonEngine {
         sessionEnvironment["TSQ_AGENT_ID"] = environment["TSQ_AGENT_ID"]
         sessionEnvironment["TSQ_TASK_ID"] = environment["TSQ_TASK_ID"]
         sessionEnvironment["TSQ_HOOK_TOKEN"] = environment["TSQ_HOOK_TOKEN"]
+        sessionEnvironment[AgentSessionAuth.environmentVariable] = environment[AgentSessionAuth.environmentVariable]
+        sessionEnvironment[AgentSessionAuth.portEnvironmentVariable] = environment[AgentSessionAuth.portEnvironmentVariable]
         // An already-running tmux server would otherwise supply its own PATH.
         if let path = environment["PATH"] { sessionEnvironment["PATH"] = path }
         try await session.start(command: command, initialArguments: provider.initialPromptArguments(formatted),
@@ -1053,6 +1067,7 @@ public actor DaemonEngine {
     // MARK: Hook server (hooks/server.go, hooks/handlers.go)
 
     private func handleHook(_ request: LocalHTTPRequest) async -> LocalHTTPResponse {
+        if request.path.hasPrefix("/agent/") { return await handleAgentAPI(request) }
         if let status = LocalHookAuth.rejection(request, token: hookCapability) { return .init(status: status) }
         let ok = LocalHTTPResponse.json(.object(["status": .string("ok")]))
         let query = Dictionary((request.components?.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { first, _ in first }
@@ -1130,6 +1145,45 @@ public actor DaemonEngine {
             return handleEvent(request, agentParam: agentParam, taskParam: taskParam, query: query)
         default:
             return .init(status: 404)
+        }
+    }
+
+    /// `/agent/*` (Go: hooks/agent_api.go): an agent calls TaskSquad from inside its
+    /// session with its TSQ_AGENT_TOKEN. The token names the agent and task; the call
+    /// is forwarded as that agent with the daemon's own credential. The hook
+    /// capability is not accepted here: it names no agent.
+    private func handleAgentAPI(_ request: LocalHTTPRequest) async -> LocalHTTPResponse {
+        func failure(_ status: Int, _ message: String) -> LocalHTTPResponse { .json(.object(["error": .string(message)]), status: status) }
+        if let status = AgentAPIRoute.rejection(request) {
+            return failure(status, "local native client required")
+        }
+        guard let binding = sessionAuth.resolve(AgentAPIRoute.bearer(request)) else {
+            return failure(401, "missing or expired session token: run this from inside a TaskSquad task session")
+        }
+        guard runtimeKeys.contains(where: { agents[$0]?.configuration.id == binding.agentID && agents[$0]?.state.taskID == binding.taskID }) else {
+            return failure(401, "session token is no longer active: its task has ended on this machine")
+        }
+        guard request.body.count <= 1 << 20 else { return failure(413, "request body too large") }
+        let upstream: AgentAPIRoute.Upstream
+        switch AgentAPIRoute.resolve(request) {
+        case .forward(let route): upstream = route
+        case .invalid(let message): return failure(400, message)
+        case .notFound: return failure(404, "not found")
+        }
+        do {
+            let token = try await tokens.token(forceRotation: false)
+            var outgoing = try api.request(method: upstream.method, path: upstream.path, token: token, agentID: binding.agentID)
+            if let body = upstream.body {
+                outgoing.httpBody = body
+                outgoing.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            }
+            outgoing.setValue(binding.taskID, forHTTPHeaderField: "X-TSQ-Task")
+            let result = try await api.transport.send(outgoing)
+            Log.info("[hooks/agent] agent \(binding.agentID) task \(binding.taskID): \(request.method) \(request.path) → \(result.status)")
+            return .init(status: result.status, headers: ["Content-Type": "application/json"], body: result.data)
+        } catch {
+            Log.error("[hooks/agent] \(upstream.method) \(upstream.path) for agent \(binding.agentID) task \(binding.taskID) failed: \(error.localizedDescription)")
+            return failure(502, "TaskSquad API unreachable: \(error.localizedDescription)")
         }
     }
 

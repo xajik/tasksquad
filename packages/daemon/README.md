@@ -121,6 +121,8 @@ command  = "claude"
 work_dir = "~/Projects/backend"
 ```
 
+**`AGENTS.md`** — on startup, for each newly added agent, the daemon creates `AGENTS.md` in the root of its `work_dir`, or appends to the existing one, listing the `tsq` commands the agent can use. Only the section between the `TASKSQUAD` markers is managed (`agentsfile/`).
+
 **Supervisor** (optional) — add a `[supervisor]` section to enable automatic recovery when an agent stalls. If this section is absent, the supervisor is completely disabled.
 
 ```toml

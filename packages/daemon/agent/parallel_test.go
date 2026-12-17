@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tasksquad/daemon/config"
+	"github.com/tasksquad/daemon/sessionauth"
 	"github.com/zalando/go-keyring"
 )
 
@@ -24,7 +25,7 @@ func TestParallelOffersRunTogetherAndCloseTheirOwnSessions(t *testing.T) {
 	keyring.Set("tasksquad-daemon", "cli-token", "tsq_cli_fixture")
 	keyring.Set("tasksquad-daemon", "cli-token-expiry", time.Now().Add(24*time.Hour).Format(time.RFC3339))
 	script := filepath.Join(dir, "provider")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch \"$TSQ_TASK_ID.ready\"\nwhile [ ! -f release ]; do sleep 0.05; done\necho \"$TSQ_TASK_ID\"\n"), 0700); err != nil {
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf %s \"$TSQ_AGENT_TOKEN\" > \"$TSQ_TASK_ID.token\"\ntouch \"$TSQ_TASK_ID.ready\"\nwhile [ ! -f release ]; do sleep 0.05; done\necho \"$TSQ_TASK_ID\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	closed := make(chan string, 3)
@@ -66,6 +67,19 @@ func TestParallelOffersRunTogetherAndCloseTheirOwnSessions(t *testing.T) {
 	if n := len(a.activeTasks()); n != 2 {
 		t.Fatalf("got %d active tasks", n)
 	}
+	// Each process gets its own session credential, bound to its own task.
+	tokens := map[string]string{}
+	for _, id := range []string{"first", "second"} {
+		raw, _ := os.ReadFile(filepath.Join(dir, id+".token"))
+		b, ok := sessionauth.Default().Resolve(string(raw))
+		if !ok || b.AgentID != "agent" || b.TaskID != id {
+			t.Fatalf("task %s token resolves to %+v %v", id, b, ok)
+		}
+		tokens[id] = string(raw)
+	}
+	if tokens["first"] == tokens["second"] {
+		t.Fatal("parallel tasks share a session token")
+	}
 	os.WriteFile(filepath.Join(dir, "release"), nil, 0600)
 	seen := map[string]bool{}
 	for len(seen) < 2 {
@@ -81,5 +95,10 @@ func TestParallelOffersRunTogetherAndCloseTheirOwnSessions(t *testing.T) {
 	}
 	for len(a.activeTasks()) != 0 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond * 10)
+	}
+	for id, token := range tokens {
+		if _, ok := sessionauth.Default().Resolve(token); ok {
+			t.Fatalf("task %s token still valid after its session closed", id)
+		}
 	}
 }

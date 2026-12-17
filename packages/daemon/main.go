@@ -7,6 +7,7 @@ import (
 
 	"github.com/tasksquad/daemon/agent"
 	"github.com/tasksquad/daemon/agents"
+	"github.com/tasksquad/daemon/agentsfile"
 	"github.com/tasksquad/daemon/analytics"
 	"github.com/tasksquad/daemon/auth"
 	"github.com/tasksquad/daemon/autostart"
@@ -17,6 +18,7 @@ import (
 	kbcmd "github.com/tasksquad/daemon/cmd/kb"
 	logscmd "github.com/tasksquad/daemon/cmd/logs"
 	memorycmd "github.com/tasksquad/daemon/cmd/memory"
+	notecmd "github.com/tasksquad/daemon/cmd/note"
 	screenshotcmd "github.com/tasksquad/daemon/cmd/screenshot"
 	tagscmd "github.com/tasksquad/daemon/cmd/tags"
 	tmuxcmd "github.com/tasksquad/daemon/cmd/tmux"
@@ -90,6 +92,9 @@ func main() {
 			return
 		case "memory":
 			memorycmd.RunMemory(os.Args[2:]) //nolint:errcheck
+			return
+		case "note", "notes":
+			notecmd.Run(os.Args[2:])
 			return
 		case "kb":
 			kbcmd.RunKB(os.Args[2:]) //nolint:errcheck
@@ -204,6 +209,9 @@ func runDaemon() {
 		logger.Error(fmt.Sprintf("Cannot start hook server: %v", err))
 		os.Exit(1)
 	}
+
+	// Before the first poll, so a new agent's first task already sees AGENTS.md.
+	agentsfile.EnsureAll(cfg.Agents)
 
 	go agent.RunBatch(cfg, rawAgents, batchCtrl)
 

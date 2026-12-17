@@ -109,7 +109,7 @@ function NoteCard({
             )}
           </div>
           <span className="text-[10px] text-muted-foreground shrink-0">
-            {new Date(note.updated_at).toLocaleDateString()}
+            {note.agent_name ? `by ${note.agent_name} · ` : ''}{new Date(note.updated_at).toLocaleDateString()}
           </span>
         </div>
       </CardContent>

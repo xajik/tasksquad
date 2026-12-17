@@ -435,6 +435,9 @@ export interface Skill {
   description: string
   content?: string
   author_id: string | null
+  /** Set when an agent wrote the skill from its session (`tsq skill push`). */
+  agent_id?: string | null
+  agent_name?: string | null
   etag: string
   file_count?: number // in lists
   files?: SkillFile[] // in details
@@ -607,6 +610,9 @@ export interface Note {
   id: string
   team_id: string
   author_id: string
+  /** Set when an agent created the note from its session (`tsq note create`). */
+  agent_id?: string | null
+  agent_name?: string | null
   title: string
   content: string
   created_at: number

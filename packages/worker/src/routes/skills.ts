@@ -1,7 +1,7 @@
 import { ulid } from 'ulidx'
 import { json, err } from '../auth.js'
 import type { Env, AuthContext, DaemonContext } from '../types.js'
-import { requireMember, requireMaintainer, contentEtag, validResourceName, INVALID_NAME, MAINTAINER_REQUIRED } from './helpers.js'
+import { requireMember, requireMaintainer, contentEtag, validResourceName, sessionTaskId, INVALID_NAME, MAINTAINER_REQUIRED } from './helpers.js'
 import { parseSkillFiles, encodeSkillFiles, withFiles } from '../skill-files.js'
 
 // Reads the optional files of a request body. Omitted files mean "leave them as they
@@ -22,7 +22,9 @@ export async function list(req: Request, env: Env, _ctx: unknown, auth: AuthCont
 
   const rows = await env.DB
     .prepare(`
-      SELECT id, team_id, name, description, author_id, etag, files_etag, json_array_length(files) AS file_count, is_default, auto_install, created_at, updated_at
+      SELECT id, team_id, name, description, author_id, agent_id,
+             (SELECT a.name FROM agents a WHERE a.id = skills.agent_id) AS agent_name,
+             etag, files_etag, json_array_length(files) AS file_count, is_default, auto_install, created_at, updated_at
       FROM skills
       WHERE team_id = ? OR is_default = 1
       ORDER BY is_default ASC, name ASC
@@ -68,6 +70,8 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
           description = ?,
           content = ?,
           author_id = ?,
+          agent_id = NULL,
+          task_id = NULL,
           etag = ?,
           files = coalesce(?, files),
           files_etag = coalesce(?, files_etag),
@@ -278,6 +282,7 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
   const { teamId, agentId } = daemon
   const now = Date.now()
   const etag = await contentEtag(content)
+  const taskId = await sessionTaskId(req, env.DB, teamId, agentId)
 
   // If a team-scoped skill with this name already exists, update it.
   const existing = await env.DB
@@ -297,11 +302,13 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
           etag        = ?,
           files       = coalesce(?, files),
           files_etag  = coalesce(?, files_etag),
+          agent_id    = ?,
+          task_id     = ?,
           version     = version + 1,
           updated_at  = ?
         WHERE id = ?
       `)
-      .bind(description ?? '', content, etag, files?.json ?? null, files?.etag ?? null, now, existing.id)
+      .bind(description ?? '', content, etag, files?.json ?? null, files?.etag ?? null, agentId, taskId, now, existing.id)
       .run()
     return json({ id: existing.id, name, etag, version: existing.version + 1, agent_id: agentId }, 200)
   }
@@ -318,11 +325,37 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
   const id = ulid()
   await env.DB
     .prepare(`
-      INSERT INTO skills (id, team_id, name, description, content, author_id, etag, is_default, auto_install, version, created_at, updated_at, files, files_etag)
-      VALUES (?, ?, ?, ?, ?, NULL, ?, 0, 0, 1, ?, ?, ?, ?)
+      INSERT INTO skills (id, team_id, name, description, content, author_id, agent_id, task_id, etag, is_default, auto_install, version, created_at, updated_at, files, files_etag)
+      VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, 0, 1, ?, ?, ?, ?)
     `)
-    .bind(id, teamId, finalName, description ?? '', content, etag, now, now, files?.json ?? '[]', files?.etag ?? '')
+    .bind(id, teamId, finalName, description ?? '', content, agentId, taskId, etag, now, now, files?.json ?? '[]', files?.etag ?? '')
     .run()
 
   return json({ id, name: finalName, etag, version: 1, agent_id: agentId }, 201)
+}
+
+// GET /daemon/skills[?name=] — read by `tsq skill list|get` through the daemon's
+// /agent/skills proxy. Team comes from the authenticated agent. Without a name it
+// lists metadata for the team's and the default skills; with one it returns that
+// skill, preferring the team's copy over a default of the same name.
+export async function daemonList(req: Request, env: Env, _ctx: unknown, d: DaemonContext): Promise<Response> {
+  const name = new URL(req.url).searchParams.get('name')?.trim()
+  const columns = `s.id, s.team_id, s.name, s.description, s.author_id, s.agent_id, a.name AS agent_name,
+    s.is_default, s.auto_install, s.version, s.created_at, s.updated_at`
+  if (name) {
+    const skill = await env.DB
+      .prepare(`SELECT ${columns}, s.content FROM skills s LEFT JOIN agents a ON a.id = s.agent_id
+        WHERE s.name = ? AND (s.team_id = ? OR s.is_default = 1)
+        ORDER BY s.is_default ASC LIMIT 1`)
+      .bind(name, d.teamId)
+      .first()
+    return skill ? json(skill) : err('not_found', 404)
+  }
+  const rows = await env.DB
+    .prepare(`SELECT ${columns} FROM skills s LEFT JOIN agents a ON a.id = s.agent_id
+      WHERE s.team_id = ? OR s.is_default = 1
+      ORDER BY s.is_default ASC, s.name ASC`)
+    .bind(d.teamId)
+    .all()
+  return json({ skills: rows.results })
 }
