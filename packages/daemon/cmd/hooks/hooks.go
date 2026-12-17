@@ -84,6 +84,9 @@ func RunSkill(args []string) error {
 }
 
 func runSkillPush(args []string) error {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return runSkillPushArchive(args[0], args[1:])
+	}
 	fs := flag.NewFlagSet("skill", flag.ContinueOnError)
 	name := fs.String("name", "", "skill name, e.g. tsq-my-skill (required)")
 	description := fs.String("description", "", "one-line description (required)")
@@ -95,7 +98,8 @@ func runSkillPush(args []string) error {
 	}
 
 	if *name == "" || *description == "" {
-		fmt.Fprintln(os.Stderr, "usage: tsq skill push --name <name> --description <desc> [--file <path>]")
+		fmt.Fprintln(os.Stderr, "usage: tsq skill push <folder|archive.zip> [--name <name>] [--description <desc>]")
+		fmt.Fprintln(os.Stderr, "       tsq skill push --name <name> --description <desc> [--file <path>]")
 		fmt.Fprintln(os.Stderr, "       tsq skill list | tsq skill get <name>")
 		fmt.Fprintln(os.Stderr, "\nHint: Skill content must be a Markdown file with YAML frontmatter.")
 		fmt.Fprintln(os.Stderr, "\nExpected Skill Format (SKILL.md):")

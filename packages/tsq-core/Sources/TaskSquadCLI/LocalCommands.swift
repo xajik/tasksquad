@@ -183,7 +183,8 @@ enum HookCommands {
     }
 
     static let skillUsage = """
-    usage: tsq skill push --name <name> --description <desc> [--file <path>]
+    usage: tsq skill push <folder|archive.zip> [--name <name>] [--description <desc>]
+           tsq skill push --name <name> --description <desc> [--file <path>]
            tsq skill list | tsq skill get <name>
 
     Hint: Skill content must be a Markdown file with YAML frontmatter.
@@ -215,6 +216,7 @@ enum HookCommands {
     }
 
     private static func skillPush(_ args: [String], _ c: CLIContext) async -> Int32 {
+        if let path = args.first, !path.hasPrefix("-") { return await SkillArchive.push(path, Array(args.dropFirst()), c) }
         let flags = GoFlagSet("skill", output: c.stderr)
         flags.string("name", "", "skill name, e.g. tsq-my-skill (required)")
         flags.string("description", "", "one-line description (required)")

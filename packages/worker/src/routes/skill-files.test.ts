@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { strToU8, zipSync } from 'fflate'
 import { Miniflare } from 'miniflare'
 import { readFileSync } from 'node:fs'
 import * as skills from './skills.js'
 import { contentEtag } from './helpers.js'
-import { parseSkillFiles, type SkillFile } from '../skill-files.js'
+import { parseSkillFiles, unpackSkill, type SkillFile } from '../skill-files.js'
 import type { AuthContext, DaemonContext, Env } from '../types.js'
 
 const file = (path: string, content = 'x'): SkillFile => ({ path, content, encoding: 'utf8', executable: false })
@@ -31,6 +32,35 @@ describe('parseSkillFiles', () => {
     ['too many files', Array.from({ length: 101 }, (_, i) => file(`f${i}`))],
     ['more than 1 MB', [file('a', 'x'.repeat(1024 * 1024))]],
   ])('rejects %s', (_, input) => expect(parseSkillFiles(input)).toHaveProperty('error'))
+})
+
+const manifest = '---\nname: tsq-deploy\ndescription: Deploys\n---\nRun scripts/run.sh'
+const zip = (entries: Record<string, string | Uint8Array>) =>
+  btoa(String.fromCharCode(...zipSync(Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, typeof v === 'string' ? strToU8(v) : v])))))
+
+describe('unpackSkill', () => {
+  it('reads nested, peer and binary files, with or without a top folder', () => {
+    const entries = { 'SKILL.md': manifest, 'notes.md': 'n', 'scripts/lib/run.sh': '#!/bin/sh\n', 'assets/a.bin': new Uint8Array([0, 255]), '.DS_Store': 'x' }
+    const skill = { name: 'tsq-deploy', description: 'Deploys', content: manifest, files: [
+      { path: 'assets/a.bin', content: 'AP8=', encoding: 'base64', executable: false },
+      file('notes.md', 'n'),
+      { ...file('scripts/lib/run.sh', '#!/bin/sh\n'), executable: true },
+    ] }
+    expect(unpackSkill(zip(entries))).toEqual(skill)
+    expect(unpackSkill(zip(Object.fromEntries(Object.entries(entries).map(([k, v]) => [`top/${k}`, v]))))).toEqual(skill)
+  })
+
+  it('reads the archive the Swift CLI writes (testZipWriter in tsq-core)', () => {
+    expect(unpackSkill('UEsDBBQAAAgAAAAAIQALzw4bAQAAAAEAAAAIAAAAU0tJTEwubWRzUEsDBBQAAAgAAAAAIQCDFtyMAQAAAAEAAAADAAAAYS9ieFBLAQIUABQAAAgAAAAAIQALzw4bAQAAAAEAAAAIAAAAAAAAAAAAAAAAAAAAAABTS0lMTC5tZFBLAQIUABQAAAgAAAAAIQCDFtyMAQAAAAEAAAADAAAAAAAAAAAAAAAAACcAAABhL2JQSwUGAAAAAAIAAgBnAAAASQAAAAAA')).toMatchObject({ content: 's', files: [file('a/b')] })
+  })
+
+  it.each([
+    ['not base64', '%%%'], ['not a zip', btoa('hello')], ['no SKILL.md', zip({ 'a.md': 'x' })],
+    ['two skills', zip({ 'a/SKILL.md': 'x', 'b/SKILL.md': 'x' })],
+    ['a file outside the folder', zip({ 'a/SKILL.md': 'x', 'b/c': 'x' })],
+    ['a path that escapes', zip({ 'SKILL.md': 'x', '../evil': 'x' })],
+    ['too much data', zip({ 'SKILL.md': 'x', big: new Uint8Array(5 * 1024 * 1024) })],
+  ])('rejects %s', (_, archive) => expect(unpackSkill(archive)).toHaveProperty('error'))
 })
 
 describe('skill files in D1', () => {
@@ -109,5 +139,28 @@ describe('skill files in D1', () => {
     const res = await skills.daemonUpsert(call('/daemon/skills', 'POST', { name: 'tsq-learned', content: 'c', files: [file('scripts/x.py')] }), env, {}, daemon)
     expect(res.status).toBe(201)
     expect((await read((await res.json() as { id: string }).id)).files).toEqual([file('scripts/x.py')])
+  })
+
+  it('creates and then fully replaces a skill from an archive', async () => {
+    const push = async (body: unknown) => {
+      const res = await skills.daemonUpsert(call('/daemon/skills', 'POST', body), env, {}, daemon)
+      return { status: res.status, ...(await res.json() as { id: string }) }
+    }
+    const first = await push({ archive: zip({ 'SKILL.md': manifest, 'old.md': 'old', 'scripts/a': '1' }) })
+    expect(first).toMatchObject({ status: 201, name: 'tsq-deploy', version: 1, file_count: 2 })
+    const second = await push({ archive: zip({ 'SKILL.md': manifest + '!', 'scripts/a': '2' }) })
+    expect(second).toMatchObject({ status: 200, id: first.id, version: 2, file_count: 1 })
+    expect(await read(first.id)).toMatchObject({ content: manifest + '!', files: [file('scripts/a', '2')] })
+    await push({ archive: zip({ 'SKILL.md': manifest }) })
+    expect(await read(first.id)).toMatchObject({ files: [], files_etag: '', version: 3 })
+
+    const got = await skills.daemonList(call('/daemon/skills?name=tsq-deploy'), env, {}, daemon)
+    expect(await got.json()).toMatchObject({ content: manifest, files: [] })
+  })
+
+  it('does not let an archive rename itself around a built-in skill', async () => {
+    await env.DB.prepare("INSERT INTO skills (id, name, description, content, etag, is_default, created_at, updated_at) VALUES ('d', 'tsq-deploy', '', 'x', 'x', 1, 1, 1)").run()
+    const res = await skills.daemonUpsert(call('/daemon/skills', 'POST', { archive: zip({ 'SKILL.md': manifest }) }), env, {}, daemon)
+    expect(res.status).toBe(409)
   })
 })

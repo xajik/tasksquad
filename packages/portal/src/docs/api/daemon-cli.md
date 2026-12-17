@@ -124,6 +124,7 @@ Save or read a skill definition.
 
 - **Flags**: `--name` (must start with `tsq-`), `--description`, `--file`.
 - **Usage**: `tsq skill push --name tsq-my-skill --description "Description" --file ./skill.md`. The older `tsq skill --name …` still works.
+- **Whole folder**: `tsq skill push <folder|archive.zip>` uploads `SKILL.md` with all its nested and peer files as one archive. Name and description come from the `SKILL.md` frontmatter unless you pass `--name` or `--description`. Pushing an existing name replaces that skill completely. Hidden files are skipped; links are rejected. Outside a task session, run it from an agent's `work_dir`.
 - `tsq skill list` and `tsq skill get <name>` read the project's skills and the default skills. Inside a task session, a pushed skill is attributed to the agent.
 
 **Skill File Format**:

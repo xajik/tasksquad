@@ -86,7 +86,15 @@ deploy-check/
 
 The folder names are conventions; any relative path works. Keep `SKILL.md` short and point to the files by relative path: "Run `scripts/check.sh` and fix what it reports" costs far less context than pasting the script.
 
-Add files under **Files** when you create or edit a skill, or use **Import folder** / **Import .zip** to bring in an existing skill. A skill's download button exports a `.zip` with one top-level folder.
+Add files under **Files** when you create or edit a skill, or use **Import folder** / **Import .zip** to bring in an existing skill. To update a skill, edit it and choose **Replace from folder** / **Replace from .zip**: the new version replaces `SKILL.md`, the description and every file when you save. A skill's download button exports a `.zip` with one top-level folder.
+
+From the command line, upload a folder or a `.zip` as one archive:
+
+```bash
+tsq skill push ./tsq-deploy-check
+```
+
+The same command creates and updates. If the project already has a skill with that name, it is replaced, including files that are no longer in the folder. The name must start with `tsq-`; the names of built-in skills are reserved.
 
 On sync, files are installed into every agent's skill folder. Edits made to them on a machine are replaced by the project version, and files you add yourself are left alone.
 

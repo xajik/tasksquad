@@ -79,7 +79,7 @@ func (s *hookServer) authenticateAgent(next http.Handler) http.Handler {
 			agentError(w, http.StatusUnauthorized, "session token is no longer active: its task has ended on this machine")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<20) // a skill archive in base64
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), bindingKey{}, b)))
 	})
 }
@@ -96,7 +96,7 @@ func (s *hookServer) agentRoutes() http.Handler {
 		}
 		return ""
 	}))
-	mux.HandleFunc("POST /agent/skills", s.agentPost("/daemon/skills", "name", "description", "content"))
+	mux.HandleFunc("POST /agent/skills", s.agentPost("/daemon/skills", "name", "description", "content", "archive"))
 	mux.HandleFunc("GET /agent/skills", s.agentGet(func(r *http.Request) string { return "/daemon/skills" }))
 	mux.HandleFunc("GET /agent/skills/{name}", s.agentGet(func(r *http.Request) string {
 		if name := r.PathValue("name"); validID.MatchString(name) {

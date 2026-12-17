@@ -24,7 +24,7 @@ private actor AgentDaemon {
 final class AgentCommandTests: PlatformTestCase {
     private let token = AgentSessionAuth.prefix + String(repeating: "a", count: 64)
 
-    private func run(_ args: [String], stdin: String = "", inSession: Bool = true) async throws
+    private func run(_ args: [String], stdin: String = "", inSession: Bool = true, files: [String: String] = [:]) async throws
         -> (code: Int32, out: String, err: String, requests: [(method: String, target: String, authorization: String, body: JSONValue)]) {
         let daemon = AgentDaemon()
         let server = try LocalHTTPServer { await daemon.handle($0) }
@@ -32,6 +32,11 @@ final class AgentCommandTests: PlatformTestCase {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("tsq-agent-cli-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
+        for (path, content) in files {
+            let url = home.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(content.utf8).write(to: url)
+        }
         var environment = ["HOME": home.path, "TZ": "UTC"]
         if inSession {
             environment[AgentSessionAuth.environmentVariable] = token
@@ -77,6 +82,30 @@ final class AgentCommandTests: PlatformTestCase {
         XCTAssertEqual(memory.requests.first?.target, "/agent/memory")
         let search = try await run(["memory", "search", "deploy"])
         XCTAssertEqual(search.requests.first?.target, "/agent/memory/search?q=deploy")
+    }
+
+    func testSkillPushSendsAFolderAsOneArchive() async throws {
+        let files = ["s/SKILL.md": "---\nname: tsq-a\n---\n", "s/notes.md": "n", "s/scripts/run.sh": "#!/bin/sh\n", "s/.env": "secret"]
+        let push = try await run(["skill", "push", "s", "--description", "d"], files: files)
+        XCTAssertEqual(push.code, 0, push.err)
+        XCTAssertEqual(push.requests.count, 1)
+        let request = try XCTUnwrap(push.requests.first)
+        XCTAssertEqual(request.target, "/agent/skills")
+        XCTAssertEqual(request.body["description"]?.string, "d")
+        XCTAssertNil(request.body["name"], "the name comes from SKILL.md")
+        let expected = SkillArchive.zip([("SKILL.md", Data(files["s/SKILL.md"]!.utf8)), ("notes.md", Data("n".utf8)), ("scripts/run.sh", Data("#!/bin/sh\n".utf8))])
+        XCTAssertEqual(request.body["archive"]?.string, expected.base64EncodedString())
+
+        let wrongFolder = try await run(["skill", "push", "s"], files: ["s/notes.md": "n"])
+        XCTAssertEqual(wrongFolder.code, 1)
+        XCTAssertEqual(wrongFolder.err, "error: no SKILL.md in s\n")
+        XCTAssertTrue(wrongFolder.requests.isEmpty)
+    }
+
+    func testZipWriter() {
+        XCTAssertEqual(SkillArchive.crc32(Data("123456789".utf8)), 0xcbf4_3926)
+        // The worker's skill-files.test.ts unpacks the same bytes.
+        XCTAssertEqual(SkillArchive.zip([("SKILL.md", Data("s".utf8)), ("a/b", Data("x".utf8))]).base64EncodedString(), "UEsDBBQAAAgAAAAAIQALzw4bAQAAAAEAAAAIAAAAU0tJTEwubWRzUEsDBBQAAAgAAAAAIQCDFtyMAQAAAAEAAAADAAAAYS9ieFBLAQIUABQAAAgAAAAAIQALzw4bAQAAAAEAAAAIAAAAAAAAAAAAAAAAAAAAAABTS0lMTC5tZFBLAQIUABQAAAgAAAAAIQCDFtyMAQAAAAEAAAADAAAAAAAAAAAAAAAAACcAAABhL2JQSwUGAAAAAAIAAgBnAAAASQAAAAAA")
     }
 
     func testOutsideASessionNoteFailsClearly() async throws {

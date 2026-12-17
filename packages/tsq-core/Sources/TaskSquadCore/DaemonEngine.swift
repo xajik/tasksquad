@@ -1163,7 +1163,7 @@ public actor DaemonEngine {
         guard runtimeKeys.contains(where: { agents[$0]?.configuration.id == binding.agentID && agents[$0]?.state.taskID == binding.taskID }) else {
             return failure(401, "session token is no longer active: its task has ended on this machine")
         }
-        guard request.body.count <= 1 << 20 else { return failure(413, "request body too large") }
+        guard request.body.count <= 4 << 20 else { return failure(413, "request body too large") }
         let upstream: AgentAPIRoute.Upstream
         switch AgentAPIRoute.resolve(request) {
         case .forward(let route): upstream = route

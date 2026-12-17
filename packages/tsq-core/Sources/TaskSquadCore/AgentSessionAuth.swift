@@ -177,7 +177,7 @@ public enum AgentAPIRoute {
         case ("GET", ["agent", "notes"]): return get("/daemon/notes" + encode(["q", "limit"]))
         case ("GET", let s) where s.count == 3 && s[0] == "agent" && s[1] == "notes":
             return validID(s[2]) ? get("/daemon/notes/" + s[2]) : .invalid("invalid id")
-        case ("POST", ["agent", "skills"]): return post("/daemon/skills", ["name", "description", "content"])
+        case ("POST", ["agent", "skills"]): return post("/daemon/skills", ["name", "description", "content", "archive"])
         case ("GET", ["agent", "skills"]): return get("/daemon/skills")
         case ("GET", let s) where s.count == 3 && s[0] == "agent" && s[1] == "skills":
             return validID(s[2]) ? get("/daemon/skills?name=" + GoJSON.queryEscape(s[2])) : .invalid("invalid id")

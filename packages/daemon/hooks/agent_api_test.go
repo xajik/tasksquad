@@ -80,6 +80,7 @@ func TestAgentAPIRoutes(t *testing.T) {
 		{"GET", "/agent/notes?q=a+b&limit=5&agent=x", "", "/daemon/notes?limit=5&q=a+b"},
 		{"GET", "/agent/notes/01HXYZ", "", "/daemon/notes/01HXYZ"},
 		{"POST", "/agent/skills", `{"name":"tsq-x","content":"c"}`, "/daemon/skills"},
+		{"POST", "/agent/skills", `{"archive":"` + strings.Repeat("A", 2<<20) + `"}`, "/daemon/skills"},
 		{"GET", "/agent/skills", "", "/daemon/skills"},
 		{"GET", "/agent/skills/tsq-x", "", "/daemon/skills?name=tsq-x"},
 		{"POST", "/agent/memory", `{"category":"events","title":"t","content":"c"}`, "/daemon/memory"},
@@ -90,6 +91,9 @@ func TestAgentAPIRoutes(t *testing.T) {
 		got := (*calls)[len(*calls)-1]
 		if w.Code != 201 || got.path != tc.want || got.method != tc.method {
 			t.Fatalf("%s %s → %d %s %s", tc.method, tc.target, w.Code, got.method, got.path)
+		}
+		if strings.Contains(tc.body, "archive") && got.body["archive"] == nil {
+			t.Fatal("archive was not forwarded")
 		}
 	}
 	w := httptest.NewRecorder()

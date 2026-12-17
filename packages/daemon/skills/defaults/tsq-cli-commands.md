@@ -25,6 +25,7 @@ When you run as a TaskSquad agent, your session has its own credential (`TSQ_AGE
 - `tsq note create --title <text> [--tags a,b] [--file <path>]` saves a note. Content is read from `--file` or stdin.
 - `tsq note list [--query <text>] [--limit N]` and `tsq note get <note-id>` read your project's notes.
 - `tsq skill push --name tsq-<name> --description <text> [--file <path>]` saves a reusable skill. The name must start with `tsq-`.
+- `tsq skill push <folder|archive.zip>` uploads a skill with its scripts and other files. Name and description come from `SKILL.md`. An existing skill with that name is replaced, including its files.
 - `tsq skill list` and `tsq skill get <name>` read skills.
 - `tsq memory push --scope global --category <personal|preferences|structure|architecture|events> --title <text> [--tags a,b] [--file <path>]` saves project memory.
 - `tsq memory search <query>` searches project memory.

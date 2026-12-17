@@ -1,3 +1,5 @@
+import { unzipSync } from 'fflate'
+import { parse as parseYaml } from 'yaml'
 import { contentEtag } from './routes/helpers.js'
 
 // Files bundled with a skill next to SKILL.md. The layout follows agentskills.io, which
@@ -73,4 +75,61 @@ export async function encodeSkillFiles(files: SkillFile[]): Promise<{ json: stri
 // withFiles turns the stored JSON column of a skill row into an array for responses.
 export function withFiles<T extends Record<string, unknown>>(row: T): T & { files: SkillFile[] } {
   return { ...row, files: JSON.parse((row.files as string | undefined) ?? '[]') as SkillFile[] }
+}
+
+export interface UnpackedSkill { name: string; description: string; content: string; files: SkillFile[] }
+
+// unpackSkill reads a base64 .zip of one skill folder, as `tsq skill push <path>` sends it.
+// Same rules as importSkill in packages/portal/src/lib/skillFiles.ts.
+export function unpackSkill(archive: unknown): UnpackedSkill | { error: string } {
+  if (typeof archive !== 'string' || !archive || !validBase64(archive)) return { error: 'archive must be a base64-encoded .zip file.' }
+  let entries: [string, Uint8Array][]
+  let total = 0
+  try {
+    entries = Object.entries(unzipSync(Uint8Array.from(atob(archive), c => c.charCodeAt(0)), {
+      // Check the declared sizes before inflating anything. Hidden files (.DS_Store, .git)
+      // and macOS zip metadata are never part of a skill.
+      filter: f => {
+        if (f.name.endsWith('/') || f.name.split('/').some(s => s.startsWith('.') && s !== '..' || s === '__MACOSX')) return false
+        total += f.originalSize
+        if (total > 4 * MAX_SKILL_FILES_BYTES) throw new Error('too large')
+        return true
+      },
+    }))
+  } catch {
+    return { error: total > 4 * MAX_SKILL_FILES_BYTES ? 'The archive is too large. Skill files can total at most 1 MB.' : 'The archive is not a valid .zip file.' }
+  }
+
+  const manifests = entries.filter(([path]) => /(^|\/)skill\.md$/i.test(path))
+  if (manifests.length === 0) return { error: 'No SKILL.md found in the archive.' }
+  if (manifests.length > 1) return { error: 'Found more than one SKILL.md. Upload one skill at a time.' }
+  const [manifestPath, manifest] = manifests[0]
+  const root = manifestPath.slice(0, -'SKILL.md'.length)
+  const outside = entries.find(([path]) => !path.startsWith(root))
+  if (outside) return { error: `"${outside[0].slice(0, 200)}" is outside the folder that holds SKILL.md.` }
+
+  const parsed = parseSkillFiles(entries.filter(([path]) => path !== manifestPath).map(([path, data]) => toSkillFile(path.slice(root.length), data)))
+  if ('error' in parsed) return parsed
+  const content = new TextDecoder().decode(manifest)
+  const meta = frontmatter(content)
+  return { name: meta.name || (root.split('/').slice(-2)[0] ?? ''), description: meta.description, content, files: parsed.files }
+}
+
+// Scripts that start with #! are executable: zip tools do not reliably keep the mode bit.
+function toSkillFile(path: string, data: Uint8Array): SkillFile {
+  try {
+    const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
+    if (!content.includes('\0')) return { path, content, encoding: 'utf8', executable: content.startsWith('#!') }
+  } catch { /* not text */ }
+  let binary = ''
+  for (let i = 0; i < data.length; i += 0x8000) binary += String.fromCharCode(...data.subarray(i, i + 0x8000))
+  return { path, content: btoa(binary), encoding: 'base64', executable: false }
+}
+
+function frontmatter(content: string): { name: string; description: string } {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(content)
+  let meta: unknown
+  try { meta = match && parseYaml(match[1]) } catch { /* the caller can pass the name */ }
+  const { name, description } = (meta ?? {}) as Record<string, unknown>
+  return { name: typeof name === 'string' ? name : '', description: typeof description === 'string' ? description : '' }
 }

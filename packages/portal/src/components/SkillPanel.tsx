@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Loader2, BookOpen, Trash2, Edit, X, Save, Shield, Zap, User, Copy, Check, Download, Files } from 'lucide-react'
 import { SkillFiles } from './SkillFiles'
+import { SkillImport } from './SkillImport'
 import { filesError, zipSkill, type SkillFile } from '../lib/skillFiles'
 import { relativeTime } from '../lib/utils'
 
@@ -247,6 +248,12 @@ export function SkillDetail({
         {editing ? (
           <div className="flex flex-col gap-4">
             {(saveError ?? invalidFiles) && <p role="alert" className="text-sm text-destructive">{saveError ?? invalidFiles}</p>}
+            {/* Replaces everything but the name; nothing is stored until Save. */}
+            <SkillImport label="Have a new version?" verb="Replace from" onImport={s => {
+              setDescription(s.description)
+              setContent(s.content)
+              setFiles(s.files)
+            }} />
             <div>
               <label className="text-xs text-muted-foreground mb-1 block">Description</label>
               <Input value={description} onChange={e => setDescription(e.target.value)} placeholder="What does this skill do?" />

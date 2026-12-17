@@ -2,7 +2,7 @@ import { ulid } from 'ulidx'
 import { json, err } from '../auth.js'
 import type { Env, AuthContext, DaemonContext } from '../types.js'
 import { requireMember, requireMaintainer, contentEtag, validResourceName, sessionTaskId, INVALID_NAME, MAINTAINER_REQUIRED } from './helpers.js'
-import { parseSkillFiles, encodeSkillFiles, withFiles } from '../skill-files.js'
+import { parseSkillFiles, encodeSkillFiles, unpackSkill, withFiles } from '../skill-files.js'
 
 // Reads the optional files of a request body. Omitted files mean "leave them as they
 // are", so clients that only know about content never wipe a skill's scripts.
@@ -270,8 +270,16 @@ export async function daemonSkillGet(req: Request, env: Env, _ctx: unknown, auth
 
 
 export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon: DaemonContext): Promise<Response> {
-  const body = await req.json<{ name: string; description?: string; content: string; files?: unknown }>()
+  let body = await req.json<{ name: string; description?: string; content: string; files?: unknown; archive?: unknown }>()
+  // An archive is the whole skill: it replaces the content and every file of an existing one.
+  const isArchive = body.archive !== undefined
+  if (isArchive) {
+    const skill = unpackSkill(body.archive)
+    if ('error' in skill) return err(skill.error, 400)
+    body = { name: body.name || skill.name, description: body.description || skill.description, content: skill.content, files: skill.files }
+  }
   const { name, description, content } = body
+  const fileCount = isArchive ? { file_count: (body.files as unknown[]).length } : {}
 
   if (!name || !content) return err('missing_fields', 400)
   if (!name.startsWith('tsq-')) return err('name_must_start_with_tsq', 400)
@@ -310,7 +318,7 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
       `)
       .bind(description ?? '', content, etag, files?.json ?? null, files?.etag ?? null, agentId, taskId, now, existing.id)
       .run()
-    return json({ id: existing.id, name, etag, version: existing.version + 1, agent_id: agentId }, 200)
+    return json({ id: existing.id, name, etag, version: existing.version + 1, agent_id: agentId, ...fileCount }, 200)
   }
 
   // Check for collision with a global default — can't overwrite those.
@@ -319,6 +327,8 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
     .bind(name)
     .first<{ id: string }>()
 
+  // Renaming would make every push of the same archive a new skill.
+  if (defaultCollision && isArchive) return err(`"${name}" is a built-in skill. Choose another name.`, 409)
   const finalName = defaultCollision ? `${name}-${now}` : name
   if (!validResourceName(finalName)) return err(INVALID_NAME, 400)
 
@@ -331,7 +341,7 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
     .bind(id, teamId, finalName, description ?? '', content, agentId, taskId, etag, now, now, files?.json ?? '[]', files?.etag ?? '')
     .run()
 
-  return json({ id, name: finalName, etag, version: 1, agent_id: agentId }, 201)
+  return json({ id, name: finalName, etag, version: 1, agent_id: agentId, ...fileCount }, 201)
 }
 
 // GET /daemon/skills[?name=] — read by `tsq skill list|get` through the daemon's
@@ -344,12 +354,12 @@ export async function daemonList(req: Request, env: Env, _ctx: unknown, d: Daemo
     s.is_default, s.auto_install, s.version, s.created_at, s.updated_at`
   if (name) {
     const skill = await env.DB
-      .prepare(`SELECT ${columns}, s.content FROM skills s LEFT JOIN agents a ON a.id = s.agent_id
+      .prepare(`SELECT ${columns}, s.content, s.files FROM skills s LEFT JOIN agents a ON a.id = s.agent_id
         WHERE s.name = ? AND (s.team_id = ? OR s.is_default = 1)
         ORDER BY s.is_default ASC LIMIT 1`)
       .bind(name, d.teamId)
       .first()
-    return skill ? json(skill) : err('not_found', 404)
+    return skill ? json(withFiles(skill)) : err('not_found', 404)
   }
   const rows = await env.DB
     .prepare(`SELECT ${columns} FROM skills s LEFT JOIN agents a ON a.id = s.agent_id
