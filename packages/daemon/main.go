@@ -22,6 +22,7 @@ import (
 	screenshotcmd "github.com/tasksquad/daemon/cmd/screenshot"
 	tagscmd "github.com/tasksquad/daemon/cmd/tags"
 	tmuxcmd "github.com/tasksquad/daemon/cmd/tmux"
+	updatecmd "github.com/tasksquad/daemon/cmd/update"
 	"github.com/tasksquad/daemon/commands"
 	"github.com/tasksquad/daemon/config"
 	"github.com/tasksquad/daemon/dreamer"
@@ -60,6 +61,8 @@ func main() {
 		case "attach":
 			tmuxcmd.RunAttach(os.Args[2:])
 			return
+		case "update":
+			os.Exit(updatecmd.Run(os.Args[2:], version, os.Stdout, os.Stderr))
 		case "logs":
 			logscmd.RunLogs(os.Args[2:])
 			return
@@ -292,7 +295,7 @@ func runDaemon() {
 	authCtrl := &mainAuthController{}
 	autostartCtrl := &mainAutostartController{execPath: execPath}
 	logger.Info(fmt.Sprintf("UI port: %d", cfg.UI.Port))
-	ui.Run(uiAgents, agentCtrl, authCtrl, autostartCtrl, agentCtrl, skillsSyncer, batchCtrl, dashboardURL(cfg.Server.URL), *cfgPath, version, cfg.UI.Port)
+	ui.Run(uiAgents, agentCtrl, authCtrl, autostartCtrl, agentCtrl, skillsSyncer, batchCtrl, startUpdates(cfg, agentCtrl), dashboardURL(cfg.Server.URL), *cfgPath, version, cfg.UI.Port)
 }
 
 func dashboardURL(cfgServerURL string) string {

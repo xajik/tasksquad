@@ -7,6 +7,7 @@ cask "tasksquad" do
   desc "Menu bar app for the TaskSquad agent daemon"
   homepage "https://tasksquad.ai"
 
+  auto_updates true
   depends_on macos: :big_sur
   depends_on formula: "tmux"
 
@@ -18,6 +19,6 @@ cask "tasksquad" do
   caveats <<~EOS
     Open TaskSquad from Applications. First launch opens setup in Terminal.
     Quit any running tsq CLI daemon before starting the menu bar app.
-    After upgrading, reopen TaskSquad to run the new version.
+    TaskSquad updates itself from its menu bar icon.
   EOS
 end

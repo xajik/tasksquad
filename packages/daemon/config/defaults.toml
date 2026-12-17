@@ -11,3 +11,7 @@ port = 7373
 [analytics]
 enabled = false
 api_key  = "f9b76851c13dec7adb26c8552028913c"
+
+[update]
+check = true
+auto  = false

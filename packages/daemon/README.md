@@ -145,6 +145,8 @@ The supervisor monitors all running agents. If a task has had no hook activity f
 | `agents[].command` | Yes | — | CLI command to execute (e.g. `claude`, `codex`) |
 | `agents[].work_dir` | Yes | — | Working directory for the CLI process |
 | `agents[].provider` | No | auto | Provider override: `claude-code`, `agy`, `opencode`, `codex`, `stdout` |
+| `update.check` | No | `true` | Look for new releases every 6 hours |
+| `update.auto` | No | `false` | Install them without asking, once no task is running |
 | `supervisor.command` | No | — | CLI used for automatic recovery; section absent = supervisor disabled |
 
 ---
@@ -166,6 +168,15 @@ tsq --version
 ```
 
 Logs are written to both stdout and `~/.tasksquad/logs/daemon-YYYY-MM-DD.log`.
+
+### Updating
+
+```bash
+tsq update --check   # is there a newer release?
+tsq update           # download, verify and install it
+```
+
+The daemon looks for a new release every 6 hours and logs it. In the macOS app the menu bar icon shows `⬆`, and its menu and the Control Panel offer **Update**. The app, and with `update.auto = true` also the plain `tsq`, installs only once no task or Portal is open, then restarts itself. See [RELEASING.md](RELEASING.md#self-update) for how it works.
 
 ---
 

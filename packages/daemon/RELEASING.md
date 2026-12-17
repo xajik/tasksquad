@@ -21,7 +21,8 @@ your agent CLI separately. The cask installs tmux; direct DMG users must install
 tmux themselves. Finder startup includes Homebrew and common user tool paths;
 use an absolute command path in config for tools installed elsewhere.
 
-Quit TaskSquad, then update and reopen it:
+The app updates itself: click **Update to X.Y.Z** in its menu or Control Panel.
+With Homebrew, quit TaskSquad, then update and reopen it:
 
 ```sh
 brew update
@@ -49,6 +50,36 @@ Alternatively download `TaskSquad-X.Y.Z.dmg` and its `.sha256` file from
 [GitHub Releases](https://github.com/xajik/tasksquad/releases), verify with
 `shasum -a 256 -c TaskSquad-X.Y.Z.dmg.sha256`, open the DMG, and drag TaskSquad
 onto Applications. Eject the DMG and open the installed app.
+
+## Self-update
+
+`packages/daemon/update` (Go) and `MacAppUpdater` (native app) share one procedure:
+
+1. Read the GitHub release list and pick the highest newer version of the
+   product's own channel (`v*` for Go, `macos-v*` for the native app) **that has
+   the file this install needs**. A release published without its DMG is skipped
+   by the app and still offered to the CLI.
+2. Download it beside the installed copy and compare its SHA-256 with the
+   release's `checksums.txt` or `.dmg.sha256`.
+3. Check the version. For an app also check the bundle identifier and signature;
+   once the installed app is Developer ID signed, only the same team is accepted.
+4. Wait until no task or Portal is open. Running work is never stopped.
+5. Swap by renaming, with the old copy put back on failure, and restart.
+
+| Install | `tsq update` does |
+|---|---|
+| `install.sh` or a copied binary | replaces the file; needs `sudo` when its folder isn't writable |
+| Homebrew formula | runs `brew upgrade xajik/tap/tsq` |
+| `TaskSquad.app` (DMG or cask) | replaces the bundle; refuses while the app is open, use its menu |
+| Development build (`dev`) or sandbox | nothing |
+
+The asset names in `.goreleaser.yaml`, `package-macos-app.sh` and
+`package-app.sh` are therefore an interface: installed versions look for exactly
+those files. The checksums come from the same release, so they catch a damaged
+download, not a compromised GitHub account; only Developer ID signing does that.
+
+`TSQ_UPDATE_FEED` points an updater at another release list, for testing.
+Versions before 0.3.36 have no updater and need one last manual update.
 
 ## Release prerequisites
 

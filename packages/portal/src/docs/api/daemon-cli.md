@@ -53,6 +53,13 @@ View logs for the daemon or specific tasks.
 - **Daemon logs**: `tsq logs` (shows today's daemon log).
 - **Task logs**: `tsq logs <agent> <taskID>` (shows raw stdout/stderr from the agent provider).
 
+## Updating
+
+### `tsq update [--check]`
+Install the newest release. `--check` only reports whether there is one.
+
+The daemon also checks every 6 hours. On macOS, TaskSquad shows new versions in its window or menu bar, where one click updates and reopens it. An update waits until running tasks finish.
+
 ## Supervisor & Automation
 
 ### `tsq pane <session> [--lines N]`
@@ -194,6 +201,10 @@ id = "01JXYZ..."
 name = "coder"
 command = "claude"
 work_dir = "~/Projects/myapp"
+
+# Optional — install new releases without asking, once no task is running
+[update]
+auto = true
 
 # Optional — add to enable automatic stuck-agent recovery
 [supervisor]

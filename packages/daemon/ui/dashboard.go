@@ -113,7 +113,7 @@ type dashSession struct {
 
 // StartDashboard starts a local HTTP control panel server and returns the URL.
 // The server provides status, log reading, and session kill endpoints.
-func StartDashboard(agents []AgentStatus, email, dashURL, configPath string, authCtrl AuthController, skillsSyncer SkillsSyncer, conveyorSyncer ConveyorSyncer, port int) string {
+func StartDashboard(agents []AgentStatus, email, dashURL, configPath string, authCtrl AuthController, skillsSyncer SkillsSyncer, conveyorSyncer ConveyorSyncer, updates UpdateController, port int) string {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -241,6 +241,8 @@ func StartDashboard(agents []AgentStatus, email, dashURL, configPath string, aut
 			UpdatedAt: time.Now().UnixMilli(),
 		})
 	})
+
+	registerUpdateRoutes(mux, updates)
 
 	mux.HandleFunc("/api/logs/daemon", func(w http.ResponseWriter, r *http.Request) {
 		home, _ := os.UserHomeDir()

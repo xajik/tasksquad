@@ -293,6 +293,13 @@ pre { font-family: ui-monospace, "JetBrains Mono", Menlo, Monaco, monospace; fon
 .cp-section.active { display: block; }
 
 /* ── Status bar ──────────────────────────────────────────────────── */
+.update-banner {
+  display: flex; align-items: center; gap: 12px; padding: 8px 16px; font-size: 13px;
+  background: var(--card); border-bottom: 1px solid var(--border-strong);
+}
+.update-banner span { flex: 1; }
+.update-banner a { color: var(--accent-blue); }
+
 .status-bar {
   padding: 5px 20px 5px 196px;
   background: var(--card); border-bottom: 1px solid var(--border-strong);
@@ -584,6 +591,12 @@ pre { font-family: ui-monospace, "JetBrains Mono", Menlo, Monaco, monospace; fon
 
 <!-- Dashboard View -->
 <div id="dashboard-view" class="view active">
+
+<div class="update-banner" id="update-banner" role="status" style="display:none">
+  <span id="update-text"></span>
+  <a id="update-notes" target="_blank" rel="noopener">What's new</a>
+  <button class="btn btn-default btn-sm" id="update-install" onclick="installUpdate()">Update and Restart</button>
+</div>
 
 <div class="status-bar" id="status-bar">&nbsp;</div>
 
@@ -2481,6 +2494,38 @@ loadDashboard();
 loadTasks();
 function periodicRefresh() { loadDashboard(); loadTasks(); }
 setInterval(periodicRefresh, 5000);
+
+async function refreshUpdate() {
+  const banner = document.getElementById('update-banner');
+  try {
+    const res = await fetch('/api/update');
+    if (!res.ok) { banner.style.display = 'none'; return; }
+    const u = await res.json();
+    const tasks = u.busy === 1 ? '1 running task' : u.busy + ' running tasks';
+    const text = {
+      available: 'TaskSquad ' + u.latest + ' is available. You have ' + u.current + '.',
+      downloading: 'Downloading TaskSquad ' + u.latest + '…',
+      waiting: 'TaskSquad ' + u.latest + ' is ready and installs after ' + tasks + '.',
+      installing: 'Installing TaskSquad ' + u.latest + '…',
+      installed: 'TaskSquad ' + u.latest + ' is installed. Restart TaskSquad to use it.',
+      failed: 'TaskSquad ' + u.latest + ' was not installed: ' + u.error,
+    }[u.state];
+    banner.style.display = text ? 'flex' : 'none';
+    document.getElementById('update-text').textContent = text || '';
+    const notes = document.getElementById('update-notes');
+    notes.style.display = u.page_url ? '' : 'none';
+    if (u.page_url) notes.href = u.page_url;
+    const button = document.getElementById('update-install');
+    button.style.display = u.state === 'available' || u.state === 'failed' ? '' : 'none';
+    button.textContent = u.state === 'failed' ? 'Try Again' : 'Update and Restart';
+  } catch { /* the daemon is restarting; the next refresh reaches the new one */ }
+}
+async function installUpdate() {
+  await fetch('/api/update', { method: 'POST' }).catch(() => {});
+  refreshUpdate();
+}
+refreshUpdate();
+setInterval(refreshUpdate, 3000);
 initAnalytics();
 document.addEventListener('keydown', e => { 
   if (e.key === 'Escape') { 

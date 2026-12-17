@@ -70,6 +70,12 @@ type AnalyticsConfig struct {
 	Enabled bool   `toml:"enabled"`
 }
 
+// UpdateConfig controls updates of tsq itself.
+type UpdateConfig struct {
+	Check bool `toml:"check"` // look for new releases in the background
+	Auto  bool `toml:"auto"`  // install them without asking, once no task is running
+}
+
 type Config struct {
 	Server     ServerConfig      `toml:"server"`
 	Agents     []AgentConfig     `toml:"agents"`
@@ -77,6 +83,7 @@ type Config struct {
 	UI         UIConfig          `toml:"ui"`
 	Firebase   FirebaseConfig    `toml:"firebase"`
 	Analytics  AnalyticsConfig   `toml:"analytics"`
+	Update     UpdateConfig      `toml:"update"`
 	Supervisor *SupervisorConfig `toml:"supervisor"`
 	Dreamer    *DreamerConfig    `toml:"dreamer"`
 }

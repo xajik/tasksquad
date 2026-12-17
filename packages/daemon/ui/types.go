@@ -1,6 +1,10 @@
 package ui
 
-import "time"
+import (
+	"time"
+
+	"github.com/tasksquad/daemon/update"
+)
 
 // AgentStatus is the interface main passes to expose per-agent state.
 type AgentStatus interface {
@@ -51,6 +55,15 @@ type SkillsSyncer interface {
 // ConveyorSyncer allows triggering an immediate task-poll from the UI.
 type ConveyorSyncer interface {
 	ForcePoll()
+}
+
+// UpdateController checks for and installs new releases. It is nil when this
+// build can't be updated (development builds and sandboxes).
+type UpdateController interface {
+	Status() update.Status
+	// Check and Install return immediately; Status shows their progress.
+	Check()
+	Install()
 }
 
 // ShutdownController lets the UI close any active portal sessions cleanly

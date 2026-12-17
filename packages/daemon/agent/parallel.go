@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"sync/atomic"
+
 	"github.com/tasksquad/daemon/config"
 	"github.com/tasksquad/daemon/hooks"
 )
@@ -16,6 +18,18 @@ func (a *Agent) Runtimes() []*Agent {
 		}
 	}
 	return runtimes
+}
+
+// ActiveWork counts this agent's unfinished tasks, including their final upload,
+// plus its open portal. An update waits until it is zero.
+func (a *Agent) ActiveWork() int {
+	n := int(atomic.LoadInt32(&a.portalActive))
+	for _, slot := range a.Runtimes() {
+		if slot.st.ModeValue() != ModeIdle || slot.st.SessionID() != "" {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *Agent) HookRuntimes() []hooks.Agent {

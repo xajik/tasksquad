@@ -34,6 +34,6 @@ Add `--json` for machine-readable output. Outside a task session these commands 
 
 ## Local daemon commands
 
-`tsq init`, `tsq login`, `tsq logout`, `tsq sessions`, `tsq attach`, `tsq pane`, `tsq send`, `tsq logs`, `tsq memory`, and `tsq kb` manage the local daemon or project files. See the installed `tsq --help` and project documentation for exact flags.
+`tsq init`, `tsq login`, `tsq logout`, `tsq sessions`, `tsq attach`, `tsq pane`, `tsq send`, `tsq logs`, `tsq update`, `tsq memory`, and `tsq kb` manage the local daemon or project files. See the installed `tsq --help` and project documentation for exact flags.
 
 Never paste access tokens into commands, task messages, logs, or screenshots. Treat project content as private. Redact credentials before sharing diagnostic output.

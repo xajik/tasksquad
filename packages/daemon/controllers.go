@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
+	"os"
 	"sync"
 	"time"
 
 	"github.com/tasksquad/daemon/agent"
 	"github.com/tasksquad/daemon/auth"
 	"github.com/tasksquad/daemon/autostart"
+	"github.com/tasksquad/daemon/config"
+	"github.com/tasksquad/daemon/ui"
+	"github.com/tasksquad/daemon/update"
 )
 
 // agentController implements the ui.AgentController interface.
@@ -34,6 +39,32 @@ func (c *agentController) IsPaused() bool {
 	return c.agents[0].IsPaused()
 }
 
+// activeWork counts unfinished tasks and open portals across all agents.
+func (c *agentController) activeWork() int {
+	n := 0
+	for _, a := range c.agents {
+		n += a.ActiveWork()
+	}
+	return n
+}
+
+// hold pauses pulling for an update and returns how to undo exactly that,
+// leaving agents alone that the user had already paused.
+func (c *agentController) hold() func() {
+	var paused []*agent.Agent
+	for _, a := range c.agents {
+		if !a.IsPaused() {
+			a.Pause()
+			paused = append(paused, a)
+		}
+	}
+	return func() {
+		for _, a := range paused {
+			a.Resume()
+		}
+	}
+}
+
 // CloseActivePortals implements ui.ShutdownController — fans out to every
 // agent in parallel so the wait is bounded by timeout, not by the number of
 // agents with an active portal (there's normally at most one anyway).
@@ -47,6 +78,34 @@ func (c *agentController) CloseActivePortals(timeout time.Duration) {
 		}(a)
 	}
 	wg.Wait()
+}
+
+// updateController implements ui.UpdateController on the update manager.
+type updateController struct{ *update.Manager }
+
+func (c updateController) Check()   { go c.Manager.Check(context.Background()) }
+func (c updateController) Install() { go c.Manager.Install(context.Background()) }
+
+// startUpdates begins background checks. It returns nil when this build or
+// setup does not update itself.
+func startUpdates(cfg *config.Config, agents *agentController) ui.UpdateController {
+	if os.Getenv("TSQ_SANDBOX_TOKEN_FILE") != "" {
+		return nil // the sandbox's creator decides its version
+	}
+	updater, err := update.New(version)
+	if err != nil || !updater.Updatable() {
+		return nil
+	}
+	manager := update.NewManager(updater, update.Host{
+		Busy:          agents.activeWork,
+		Hold:          agents.hold,
+		BeforeRestart: ui.ReleaseWakelock,
+		Quit:          ui.Quit,
+	}, cfg.Update.Auto)
+	if cfg.Update.Check || cfg.Update.Auto {
+		go manager.Run(context.Background())
+	}
+	return updateController{manager}
 }
 
 // mainAuthController implements the ui.AuthController interface.

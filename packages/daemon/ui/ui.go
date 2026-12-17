@@ -16,6 +16,7 @@
 //	├── ● TaskSquad v0.1.0            ← header, disabled
 //	├── 👤 email                      ← auth status, disabled
 //	├── N running · N idle · N waiting ← live stats, refreshed every 5s
+//	├── ⬆ Update to 0.1.1…            ← or Check for Updates…
 //	├── ─────────────────────────
 //	├── Logout
 //	├── ─────────────────────────
@@ -56,16 +57,16 @@ const portalCloseTimeout = 3 * time.Second
 
 // Run starts the system tray UI on the main OS thread (required by macOS AppKit).
 // It blocks until the user clicks Quit or the process is killed.
-func Run(agents []AgentStatus, ctrl PullController, authCtrl AuthController, autostartCtrl AutostartController, shutdownCtrl ShutdownController, skillsSyncer SkillsSyncer, conveyorSyncer ConveyorSyncer, dashboardURL string, configPath string, version string, uiPort int) {
+func Run(agents []AgentStatus, ctrl PullController, authCtrl AuthController, autostartCtrl AutostartController, shutdownCtrl ShutdownController, skillsSyncer SkillsSyncer, conveyorSyncer ConveyorSyncer, updates UpdateController, dashboardURL string, configPath string, version string, uiPort int) {
 	systray.Run(
 		func() {
-			onReady(agents, ctrl, authCtrl, autostartCtrl, shutdownCtrl, skillsSyncer, conveyorSyncer, dashboardURL, configPath, version, uiPort)
+			onReady(agents, ctrl, authCtrl, autostartCtrl, shutdownCtrl, skillsSyncer, conveyorSyncer, updates, dashboardURL, configPath, version, uiPort)
 		},
 		func() { os.Exit(0) },
 	)
 }
 
-func onReady(agents []AgentStatus, ctrl PullController, authCtrl AuthController, autostartCtrl AutostartController, shutdownCtrl ShutdownController, skillsSyncer SkillsSyncer, conveyorSyncer ConveyorSyncer, dashboardURL string, configPath string, version string, uiPort int) {
+func onReady(agents []AgentStatus, ctrl PullController, authCtrl AuthController, autostartCtrl AutostartController, shutdownCtrl ShutdownController, skillsSyncer SkillsSyncer, conveyorSyncer ConveyorSyncer, updates UpdateController, dashboardURL string, configPath string, version string, uiPort int) {
 	// Green icon = pulling active; red icon = paused.
 	if ctrl.IsPaused() {
 		systray.SetIcon(iconPaused())
@@ -85,6 +86,10 @@ func onReady(agents []AgentStatus, ctrl PullController, authCtrl AuthController,
 
 	mStats := systray.AddMenuItem(statsLabel(agents), "Live agent status")
 	mStats.Disable()
+
+	if updates != nil {
+		addUpdateItem(updates)
+	}
 
 	systray.AddSeparator()
 
@@ -108,7 +113,7 @@ func onReady(agents []AgentStatus, ctrl PullController, authCtrl AuthController,
 	mQuit := systray.AddMenuItem("Quit", "Stop the tsq daemon")
 
 	// Start local control panel server with sync capabilities
-	cpURL := StartDashboard(agents, authCtrl.Email(), dashboardURL, configPath, authCtrl, skillsSyncer, conveyorSyncer, uiPort)
+	cpURL := StartDashboard(agents, authCtrl.Email(), dashboardURL, configPath, authCtrl, skillsSyncer, conveyorSyncer, updates, uiPort)
 	if cpURL != "" {
 		mSessions.SetTooltip(cpURL)
 	} else {
@@ -116,9 +121,8 @@ func onReady(agents []AgentStatus, ctrl PullController, authCtrl AuthController,
 	}
 
 	// ── Acquire wakelock if pulling is active at startup ───────────────────
-	var wl *wakelock
 	if !ctrl.IsPaused() {
-		wl = acquireWakelock()
+		holdWakelock()
 	}
 
 	// ── Toggle click handler ───────────────────────────────────────────────
@@ -126,16 +130,13 @@ func onReady(agents []AgentStatus, ctrl PullController, authCtrl AuthController,
 		for range mToggle.ClickedCh {
 			if ctrl.IsPaused() {
 				ctrl.Resume()
-				wl = acquireWakelock()
+				holdWakelock()
 				systray.SetIcon(iconActive())
 				mToggle.SetTitle(pullToggleLabel(false))
 				logger.Info("[ui] Pulling resumed")
 			} else {
 				ctrl.Pause()
-				if wl != nil {
-					wl.Release()
-					wl = nil
-				}
+				ReleaseWakelock()
 				systray.SetIcon(iconPaused())
 				mToggle.SetTitle(pullToggleLabel(true))
 				logger.Info("[ui] Pulling paused")
@@ -278,6 +279,9 @@ func authLabel(email string) string {
 	}
 	return "👤 " + email
 }
+
+// Quit closes the tray and ends the process.
+func Quit() { systray.Quit() }
 
 // iconActive returns the embedded systray-on.png icon (pulling active).
 func iconActive() []byte { return iconActiveData }
