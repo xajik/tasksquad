@@ -15,7 +15,7 @@ import CryptoKit
     private static let tabs = ["Inbox", "Notes", "Portals", "Agents"]
     /// iPhone shows a tab bar; iPad shows the sidebar instead. Width, not the
     /// tab bar, decides: record screens hide the tab bar.
-    private var compact: Bool { min(app.frame.width, app.frame.height) < 600 }
+    private var compact: Bool { app.tabBars.firstMatch.exists }
     private func waitForWorkspace(timeout: TimeInterval = 10) {
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: timeout) || app.buttons["switch-project"].waitForExistence(timeout: 2), "Workspace did not appear")
     }
@@ -134,7 +134,12 @@ import CryptoKit
         XCTAssertEqual(data.prefix(8), Data([137,80,78,71,13,10,26,10]))
         XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), attachment["sha256"] as? String)
     }
-    private func assertFits(_ element: XCUIElement) { XCTAssertTrue(element.isHittable); XCTAssertTrue(app.frame.contains(element.frame), "Control outside screen: \(element.frame), screen \(app.frame)") }
+    private func assertFits(_ element: XCUIElement) {
+        XCTAssertTrue(element.isHittable)
+        // On Duo the application frame can be portrait even when the window is landscape.
+        let bounds = app.windows.firstMatch.frame
+        XCTAssertTrue(bounds.contains(element.frame), "Control outside window: \(element.frame), window \(bounds)")
+    }
 
     func test01EmptyProjectKeepsNavigationAndNativeLayout() async throws {
         try await launch(project: false)
@@ -272,6 +277,19 @@ import CryptoKit
         scrollTo(app.buttons["reply-task"]); assertFits(app.buttons["reply-task"])
         screenshot("12-dark-large-conversation")
     }
+    func test33ConversationSurvivesWindowChanges() async throws {
+        try await launch()
+        record("task").tap()
+        let reply = app.buttons["reply-task"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            XCUIDevice.shared.orientation = orientation
+            XCTAssertTrue(reply.waitForExistence(timeout: 5))
+            assertFits(reply)
+        }
+    }
+
     func test16BrowserPKCEKeychainAndLogout() async throws {
         _ = try await control("reset")
         app.launchArguments = ["--ui-test-auth", base.absoluteString, "--ui-test-reset-auth", "--ui-test-reset-drafts"]

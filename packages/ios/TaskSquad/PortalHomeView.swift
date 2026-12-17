@@ -29,13 +29,44 @@ struct PortalHomeView: View {
         _model = StateObject(wrappedValue: store)
         _actions = StateObject(wrappedValue: MobileActions(model: store))
     }
-    private var regular: Bool { sizeClass == .regular }
+    @State private var regular = false
+
+    // Leave enough room for both the record list and the conversation.
+    // A narrow unfolded window can still report a regular size class.
+    private func adaptNavigation(to split: Bool) {
+        guard regular != split else { return }
+        if split {
+            for route in path {
+                switch route {
+                case .record(let id): selectedRecord = id
+                case .projects, .account: utility = route
+                case .section: break
+                }
+            }
+            path = []
+        } else {
+            let section = model.section.destination
+            let primary = WorkspaceSection.tabs.contains(section)
+            tab = primary ? .section(section) : .more
+            path = primary ? [] : [.section(section)]
+            if let selectedRecord { path.append(.record(selectedRecord)) }
+            if let utility { path.append(utility) }
+            selectedRecord = nil
+            utility = nil
+        }
+        regular = split
+    }
 
     var body: some View {
-        Group { if regular { splitLayout } else { tabLayout } }
+        Group {
+            if regular { splitLayout }
+            else { tabLayout.environment(\.horizontalSizeClass, .compact) }
+        }
+            .onGeometryChange(for: Bool.self) { [sizeClass] geometry in
+                sizeClass == .regular && geometry.size.width >= 760
+            } action: { adaptNavigation(to: $0) }
             .task { await model.connect() }
             .onChange(of: model.projectID) { _, _ in path = []; selectedRecord = nil; actions.dismissAll() }
-            .onChange(of: sizeClass) { _, _ in path = []; selectedRecord = nil }
             .modifier(MobileActionPresentations(actions: actions))
             .onAppear {
                 actions.onRemoved = { id in
@@ -119,7 +150,9 @@ struct PortalHomeView: View {
         GeometryReader { geometry in
             splitView(overlaysSidebar: geometry.size.width < 1000)
                 // Wide enough for all three columns: show the sidebar from the start.
-                .onAppear { if geometry.size.width >= 1000 { columns = .all } }
+                .onChange(of: geometry.size.width >= 1000, initial: true) { _, wide in
+                    columns = wide ? .all : .doubleColumn
+                }
         }
     }
     /// In portrait the sidebar slides over the list; once a section is chosen it
