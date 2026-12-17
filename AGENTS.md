@@ -27,6 +27,52 @@ How the pieces relate:
 - **Three portal clients** — web (`portal/`), macOS (`macos/Sources/TaskSquad/Customer*`), iOS (`ios/`) — all hit the same worker API. The two Swift clients share `mobile/TaskSquadPortal` (both `packages/ios/project.yml` and `packages/macos/Package.swift` reference it by path), so changes there affect both apps. The package has four products — `TaskSquadPortalAPI` (HTTP transport + `JSONValue`, plain Foundation, used by tsq-core), `TaskSquadPortal` (API, stores, policy), `TaskSquadDesign` (tokens, icons) and `TaskSquadPortalUI` (shared SwiftUI). The iOS/macOS unification is in progress; `packages/mobile/TaskSquadPortal/MIGRATION.md` tracks status and resume steps.
 - **`DESIGN.md`** at the repo root is the shared design spec (colors, type, spacing, radius, light + dark themes) for every UI. Web tokens live in `portal/src/index.css`; macOS tokens in `macos/Sources/TaskSquad/Design/Theme.swift`.
 
+## Version control — always use GitButler (`but`) instead of `git`
+
+**Always use `but` (GitButler CLI) instead of `git` for all version-control workflows** (status, diffs, branching, committing, amending, pulling, pushing). Never run `git status`, `git add`, `git commit`, `git checkout`, `git switch`, `git branch`, `git rebase`, `git merge`, or `git stash` — mutating Git directly breaks GitButler's workspace model (`gitbutler/workspace`). Read-only `git log`, `git show`, `git blame`, and revision-range `git diff` are safe for inspecting history, but prefer `but status` and `but diff` for active workspace work.
+
+### How Parallel Branches work
+
+GitButler lets multiple branches and multiple coding agents share **one working directory** simultaneously without switching branches or creating worktrees (`docs.gitbutler.com/parallel-branches`):
+
+- **Combined workspace (`gitbutler/workspace`):** All applied branches live in the folder at the same time (represented in Git as a merge commit on `gitbutler/workspace`, or as the single active branch when only one stack is applied).
+- **Independent lanes in one folder:** Changes in the uncommitted area (`@`) are explicitly assigned per file or hunk to the branch they belong to when you commit.
+- **Parallel agents:** Assume other agents or uncommitted tasks may share this working tree. Use a dedicated branch for your task and **never commit, amend, move, push, or discard files/hunks that do not belong to your session** (`but commit` without file/hunk IDs commits *everything* uncommitted — always pass explicit IDs or paths when unrelated changes exist).
+
+### Essential `but` workflow
+
+Every object in `but status` / `but diff` has a short **CLI ID** (first token on each line) you pass to mutations:
+
+```bash
+# 1. Inspect workspace state, branches, commits, and CLI IDs
+but status                      # overview of @ [uncommitted] + applied stacks/branches
+but status -fv                  # include committed file IDs
+but diff                        # uncommitted diffs with <file-id> and <file-id>:<hunk-id>
+but diff <branch-name>          # inspect changes on a single branch only
+
+# 2. Commit ONLY your changes to a parallel branch (creates branch if new)
+but commit -b <branch-name> -m "<message>" <file-or-hunk-id> [...]
+
+# 3. Manage parallel & stacked branches
+but branch                      # list applied and unapplied branches
+but branch new <name>           # create an independent parallel branch
+but branch new <name> --above <parent>   # stack a dependent branch above <parent>
+but unapply <branch-name>       # hide a branch from the folder without deleting it
+but apply <branch-name>         # bring an unapplied branch back into the workspace
+
+# 4. Edit local history, sync, and recover
+but amend -t <commit-id> <file-or-hunk-id> [...]   # fold a fix into an existing commit
+but move <commit-or-branch> --above <target>       # reorder or restack (--unstack to detach)
+but pull                        # rebase applied branches onto latest target (use --check first to preview)
+but push <branch-name>          # push branch (only when asked)
+but pr new <branch-name> -m "<title>"              # create PR (only when asked)
+but undo                        # undo the last GitButler operation (see `but oplog`)
+```
+
+- Pass `--status-after` to a mutation only when a follow-up step needs updated CLI IDs; pass `--json` for structured output.
+- If a file contains changes for two different tasks, split by hunk ID (`<file-id>:<hunk-id>`) rather than committing the whole file.
+- See `but help` or `but skill concepts` / `but skill examples` for full command details.
+
 ## Commands
 
 ```bash
