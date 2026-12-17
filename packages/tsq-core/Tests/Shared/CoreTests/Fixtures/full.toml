@@ -8,6 +8,9 @@ port = 8001
 [analytics]
 enabled = true
 api_key = 'test-key'
+[update]
+check = false
+auto = true
 [firebase]
 api_key = 'public-client-key'
 auth_domain = 'example.firebaseapp.com'

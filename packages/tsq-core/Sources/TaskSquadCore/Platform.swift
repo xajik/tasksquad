@@ -27,6 +27,12 @@ public protocol PlatformServices: Sendable {
     func hasStoredIDToken(environment: [String: String]) async -> Bool
     /// Go's os.UserConfigDir.
     func userConfigDirectory(home: URL) -> URL
+    /// Updates this installation, or nil when it can't update itself (development builds, standalone CLI).
+    func softwareUpdater(version: String) -> (any SoftwareUpdater)?
+}
+
+public extension PlatformServices {
+    func softwareUpdater(version: String) -> (any SoftwareUpdater)? { nil }
 }
 
 public protocol LocalHTTPListener: Sendable {

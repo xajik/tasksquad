@@ -61,8 +61,9 @@ struct TaskSquadApplication: App {
                     // Like the Go app: with no configuration, run `tsq init` in Terminal and
                     // relaunch afterwards; otherwise the daemon starts with the app.
                     if !delegate.startedAtLaunch, AppSetup.startIfNeeded(configuration: model.configurationURL, paths: model.paths) {
-                        NSApp.terminate(nil); return
+                        NSApp.quitFromTask(); return
                     }
+                    model.updates.start()
                     await model.load()
                     if !delegate.startedAtLaunch, model.configuration != nil || startEngineAtLaunch {
                         delegate.startedAtLaunch = true
@@ -75,6 +76,7 @@ struct TaskSquadApplication: App {
         .commands {
             WorkspaceCommands()
             CommandGroup(after: .appInfo) {
+                UpdateMenuItem(updates: model.updates)
                 Button("Show Configuration in Finder") { model.revealConfiguration() }
             }
             CommandGroup(before: .windowList) { ThisMacCommand() }
@@ -89,8 +91,15 @@ struct TaskSquadApplication: App {
         Settings { SettingsView(control: model, customer: customer) }
         MenuBarExtra {
             MenuBarContent(model: model)
-        } label: { Image(nsImage: BrandImage.tray) }
+        } label: { MenuBarLabel(updates: model.updates) }
     }
+}
+
+extension NSApplication {
+    /// Quits from async code. `terminate` waits in a nested run loop for
+    /// `applicationShouldTerminate`'s main-actor work, which can't run while the
+    /// calling main-actor job is still on the stack, so call it from the run loop.
+    func quitFromTask() { RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } } }
 }
 
 @MainActor final class ApplicationDelegate: NSObject, NSApplicationDelegate {
@@ -113,12 +122,24 @@ struct TaskSquadApplication: App {
     }
 }
 
+/// The tray icon, with an arrow beside it while an update can be installed.
+private struct MenuBarLabel: View {
+    @ObservedObject var updates: UpdateModel
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(nsImage: BrandImage.tray)
+            if updates.available != nil { Text("↑").accessibilityLabel("Update available") }
+        }
+    }
+}
+
 private struct MenuBarContent: View {
     @ObservedObject var model: ControlPanelModel
     @Environment(\.openWindow) var openWindow
     var body: some View {
         Text(model.loginEmail ?? "Not signed in")
         Text(model.engineRunning ? model.statsLabel : (model.configuration == nil ? "Configuration unavailable" : "Daemon stopped"))
+        UpdateMenuItem(updates: model.updates)
         Divider()
         Button("Open TaskSquad") {
             openWindow(id: WindowID.main)
@@ -214,7 +235,7 @@ extension ApplicationDelegate: UNUserNotificationCenterDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let task = response.notification.request.identifier
         await MainActor.run {
-            customer?.openTask(task)
+            if task != UpdateModel.notificationID { customer?.openTask(task) }
             NSApp.activate(ignoringOtherApps: true)
             NSApp.windows.first { $0.identifier?.rawValue == WindowID.main }?.makeKeyAndOrderFront(nil)
         }

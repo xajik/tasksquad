@@ -44,11 +44,30 @@ public enum DaemonRunner {
         } catch { Log.warn("[autostart] first-run enable failed: \(error.localizedDescription)") }
         let wakeLock = Platform.current.makeWakeLock()
         wakeLock.acquire()
+        let updates = configuration.update.check ? c.updater(c.version).map { updater in Task { await announceUpdates(updater) } } : nil
         await waitForTermination()
+        updates?.cancel()
         Log.info("Shutting down — draining sessions...")
         await engine.stop()
         wakeLock.release()
         return 0
+    }
+
+    /// Logs each new release once. Installing is left to `tsq update` or the app.
+    static func announceUpdates(_ updater: any SoftwareUpdater) async {
+        var announced = ""
+        do {
+            try await Task.sleep(for: .seconds(15))
+            while true {
+                do {
+                    if let update = try await updater.check(includePreviews: ReleaseVersion(updater.currentVersion)?.isPreview == true), update.version != announced {
+                        announced = update.version
+                        Log.info("[update] tsq \(update.version) is available (running \(updater.currentVersion)). Run: tsq update")
+                    }
+                } catch { Log.warn("[update] check failed: \(error.localizedDescription)") }
+                try await Task.sleep(for: .seconds(6 * 3600))
+            }
+        } catch {} // cancelled on shutdown
     }
 
     /// Suspends until SIGINT or SIGTERM.

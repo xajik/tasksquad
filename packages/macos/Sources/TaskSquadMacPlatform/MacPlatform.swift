@@ -41,6 +41,8 @@ public struct MacPlatform: PlatformServices {
         return status?.code == 0 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    public func softwareUpdater(version: String) -> (any SoftwareUpdater)? { MacAppUpdater(version: version) }
+
     public func userConfigDirectory(home: URL) -> URL { home.appendingPathComponent("Library/Application Support") }
 }
 

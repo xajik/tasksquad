@@ -64,6 +64,7 @@ import TaskSquadDesign
     func cancelAgent(_ id: String) async { await engine?.cancelAgent(id); agentSnapshots = await engine?.snapshots() ?? [] }
 
     let terminals = TerminalWorkspaceModel()
+    let updates: UpdateModel
     let paths: TaskSquadPaths
     let configurationURL: URL
     private var watcher: ConfigurationWatcher?
@@ -87,12 +88,20 @@ import TaskSquadDesign
         return created
     }
 
-    init(paths: TaskSquadPaths = .init(), loadSavedAccount: Bool = true) {
+    init(paths: TaskSquadPaths = .init(), loadSavedAccount: Bool = true, updates: UpdateModel? = nil) {
         self.paths = paths
+        self.updates = updates ?? UpdateModel()
         let args = CommandLine.arguments
         if let index = args.firstIndex(of: "--config"), args.indices.contains(index + 1), !args[index + 1].hasPrefix("-") {
             configurationURL = URL(fileURLWithPath: args[index + 1])
         } else { configurationURL = paths.config }
+        self.updates.host = .init(hold: { [weak self] in await self?.holdForUpdate() ?? true },
+                                  release: { [weak self] in await self?.releaseAfterFailedUpdate() },
+                                  reopen: {
+            let arguments = Array(CommandLine.arguments.dropFirst())
+            try MacAppUpdater.reopenAfterExit(bundle: Bundle.main.bundleURL, arguments: arguments)
+            NSApp.quitFromTask()
+        })
         // An unfamiliar executable may need Keychain authorization. Account
         // display must never block window creation or trigger that prompt.
         if loadSavedAccount {
@@ -216,6 +225,20 @@ import TaskSquadDesign
         terminals.managedSessions = [:]; terminals.managedClient = nil
         appliedConfiguration = nil; appliedDocument = nil
         await startEngineInternal(configuration, document: text)
+    }
+    /// Stops task pickup for an update. False while a task or Portal is active.
+    private func holdForUpdate() async -> Bool {
+        guard !engineBusy else { return false }
+        guard engineRunning, let engine else { return true }
+        engineBusy = true
+        defer { engineBusy = false }
+        return await engine.drain()
+    }
+    /// A drained engine can't resume polling, so start a fresh one.
+    private func releaseAfterFailedUpdate() async {
+        guard engineRunning else { return }
+        await stopEngine()
+        await startEngine()
     }
     func stopEngine() async {
         guard !engineBusy else { return }

@@ -31,13 +31,13 @@ struct MainWindow: View {
 
     var body: some View {
         Group {
-            if customer.profile == nil { CustomerSignIn(model: customer).navigationTitle("TaskSquad") }
+            if customer.profile == nil { CustomerSignIn(model: customer).updateBanner(control.updates).navigationTitle("TaskSquad") }
             else if fullWidth {
-                NavigationSplitView { sidebar } detail: { CustomerProjectPage(model: customer, ui: ui) }
+                NavigationSplitView { sidebar } detail: { CustomerProjectPage(model: customer, ui: ui).updateBanner(control.updates) }
             } else {
                 NavigationSplitView { sidebar } content: {
                     CustomerRecordList(model: customer, ui: ui).navigationSplitViewColumnWidth(min: 260, ideal: 340, max: 520)
-                } detail: { CustomerDetail(model: customer, ui: ui) }
+                } detail: { CustomerDetail(model: customer, ui: ui).updateBanner(control.updates) }
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -160,7 +160,7 @@ struct ThisMacWindow: View {
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
         } detail: {
-            LocalSectionView(model: control, section: section)
+            LocalSectionView(model: control, section: section).updateBanner(control.updates)
         }
         .navigationTitle(section.rawValue)
         .toolbar { ToolbarItem(placement: .status) { DaemonControl(control: control) } }
@@ -234,6 +234,7 @@ struct SettingsView: View {
             } header: { Text("Local Daemon") } footer: {
                 Text("Pausing keeps running tasks going and stops the daemon from picking up new ones.")
             }
+            UpdateSettings(updates: control.updates)
             commandLine
         }
         .formStyle(.grouped)

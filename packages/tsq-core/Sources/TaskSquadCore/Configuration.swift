@@ -32,6 +32,12 @@ public struct DaemonConfiguration: Codable, Equatable, Sendable {
         public var enabled = false
         enum CodingKeys: String, CodingKey { case apiKey = "APIKey", enabled = "Enabled" }
     }
+    /// Updates of tsq itself. The macOS app has its own switches in Settings.
+    public struct Update: Codable, Equatable, Sendable {
+        public var check = true
+        public var auto = false
+        enum CodingKeys: String, CodingKey { case check = "Check", auto = "Auto" }
+    }
     public struct Supervisor: Codable, Equatable, Sendable {
         public var command: String
         enum CodingKeys: String, CodingKey { case command = "Command" }
@@ -49,11 +55,12 @@ public struct DaemonConfiguration: Codable, Equatable, Sendable {
     public var ui = Port(port: 7373)
     public var firebase = Firebase()
     public var analytics = Analytics()
+    public var update = Update()
     public var supervisor: Supervisor?
     public var dreamer: Dreamer?
     enum CodingKeys: String, CodingKey {
         case server = "Server", agents = "Agents", hooks = "Hooks", ui = "UI", firebase = "Firebase"
-        case analytics = "Analytics", supervisor = "Supervisor", dreamer = "Dreamer"
+        case analytics = "Analytics", update = "Update", supervisor = "Supervisor", dreamer = "Dreamer"
     }
 
     public static func load(from url: URL, paths: TaskSquadPaths = .init()) throws -> Self {
@@ -97,10 +104,15 @@ public struct DaemonConfiguration: Codable, Equatable, Sendable {
         result.firebase.authDomain = try string(firebase, "auth_domain")
         let analytics = try table("analytics")
         result.analytics.apiKey = try string(analytics, "api_key", result.analytics.apiKey)
-        if let value = analytics["enabled"] {
-            guard case .bool(let flag) = value else { throw ConfigurationError("enabled must be a boolean") }
-            result.analytics.enabled = flag
+        func boolean(_ table: [String: TOMLValue], _ key: String, _ fallback: Bool) throws -> Bool {
+            guard let value = table[key] else { return fallback }
+            guard case .bool(let flag) = value else { throw ConfigurationError("\(key) must be a boolean") }
+            return flag
         }
+        result.analytics.enabled = try boolean(analytics, "enabled", result.analytics.enabled)
+        let update = try table("update")
+        result.update.check = try boolean(update, "check", result.update.check)
+        result.update.auto = try boolean(update, "auto", result.update.auto)
         if root["supervisor"] != nil { result.supervisor = try Supervisor(command: string(table("supervisor"), "command")) }
         if root["dreamer"] != nil {
             let dreamer = try table("dreamer")

@@ -26,6 +26,8 @@ public struct CLIContext: Sendable {
     /// Cloud orchestration never follows redirects (Go: CustomerClient).
     public var customerTransport: any HTTPTransport
     public var version: String
+    /// Updates the installed app; tests substitute it.
+    public var updater: @Sendable (_ version: String) -> (any SoftwareUpdater)? = { Platform.current.softwareUpdater(version: $0) }
     /// Go's os.Args[0], shown in the daemon's "Usage of …" header.
     public var programName = CommandLine.arguments.first ?? "tsq"
 
@@ -117,11 +119,11 @@ public enum TSQCommandLine {
     /// Subcommands the Go `tsq` handles (everything else starts the daemon/app).
     public static let commands: Set<String> = [
         "projects", "agents", "tasks", "portals", "resources", "doctor", "init", "login", "logout", "sessions", "attach",
-        "logs", "pane", "screenshot", "send", "report", "send-image", "skill", "memory", "kb", "tags", "note", "notes",
+        "logs", "pane", "screenshot", "send", "report", "send-image", "skill", "memory", "kb", "tags", "note", "notes", "update",
     ]
     /// Implemented so far; the rest are still handled by the app's legacy paths.
     static let implemented: Set<String> = ["sessions", "attach", "logs", "pane", "screenshot", "send", "report", "send-image", "skill",
-                                           "memory", "kb", "tags", "note", "notes", "login", "logout", "init",
+                                           "memory", "kb", "tags", "note", "notes", "update", "login", "logout", "init",
                                            "projects", "agents", "tasks", "portals", "resources", "doctor"]
 
     public static func handles(_ arguments: [String]) -> Bool {
@@ -151,6 +153,7 @@ public enum TSQCommandLine {
         case "memory": return await KnowledgeCommands.memory(rest, context)
         case "note", "notes": return await AgentCommands.note(rest, context)
         case "kb": return await KnowledgeCommands.kb(rest, context)
+        case "update": return await UpdateCommand.run(rest, context)
         case "tags": return await KnowledgeCommands.tags(rest, context)
         default:
             context.printError("tsq: \(command) is not implemented in this build")
