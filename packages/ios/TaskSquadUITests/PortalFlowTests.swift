@@ -45,6 +45,12 @@ import CryptoKit
             let toggle = app.buttons.matching(NSPredicate(format: "identifier == 'ToggleSidebar' OR label CONTAINS[c] 'sidebar'")).firstMatch
             var opened = false
             if !app.descendants(matching: .any)[identifier].firstMatch.waitForExistence(timeout: 2), toggle.waitForExistence(timeout: 3) { toggle.tap(); opened = true }
+            // Lower sections can be offscreen in the unfolded Duo sidebar.
+            let target = app.descendants(matching: .any)[identifier].firstMatch
+            if !target.waitForExistence(timeout: 2) {
+                let sidebar = app.collectionViews["Sidebar"]
+                for _ in 0..<3 where sidebar.exists && !target.exists { sidebar.swipeUp() }
+            }
             let item = element(identifier)
             XCTAssertTrue(item.exists, identifier); item.tap()
             if opened, !["nav-projects", "nav-account"].contains(identifier), app.descendants(matching: .any)[identifier].firstMatch.exists, toggle.exists, toggle.isHittable { toggle.tap() }
@@ -88,7 +94,7 @@ import CryptoKit
     }
     private func type(_ id: String, _ text: String) { let field = app.descendants(matching: .any)["field-"+id].firstMatch; XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText(text); if app.buttons["Done editing"].exists { app.buttons["Done editing"].tap() } }
     private func back() {
-        let back = app.navigationBars.buttons.matching(identifier: "BackButton").firstMatch
+        let back = app.descendants(matching: .any).matching(identifier: "BackButton").firstMatch
         (back.exists ? back : app.navigationBars.buttons.element(boundBy: 0)).tap()
     }
     private func openTask() { let row = record("task"); XCTAssertTrue(row.waitForExistence(timeout: 5)); row.tap(); XCTAssertTrue(app.buttons["reply-task"].waitForExistence(timeout: 5)) }
@@ -139,6 +145,79 @@ import CryptoKit
         // On Duo the application frame can be portrait even when the window is landscape.
         let bounds = app.windows.firstMatch.frame
         XCTAssertTrue(bounds.contains(element.frame), "Control outside window: \(element.frame), window \(bounds)")
+    }
+
+    /// For the seeded sample workspace only. The host captures the active display,
+    /// which can differ from the primary display on a two-screen simulator.
+    func testStoreWalkthrough() async throws {
+        guard let appearance = ProcessInfo.processInfo.environment["STORE_APPEARANCE"] else {
+            throw XCTSkip("Requires the App Store sample workspace")
+        }
+        continueAfterFailure = false
+        func capture(_ name: String) {
+            XCTAssertFalse(app.staticTexts["workspace-error"].exists)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+            print("TSQ_CAPTURE_\(name)")
+            RunLoop.current.run(until: Date().addingTimeInterval(3))
+        }
+        app.launchArguments = ["--ui-test-api", base.absoluteString, "--ui-test-appearance", appearance]
+        app.launch()
+        let task = record("t-release")
+        XCTAssertTrue(task.waitForExistence(timeout: 10))
+        // The cover display can render tabs in a vertical rail.
+        let usesTabs = app.windows.firstMatch.frame.width < 760
+        func show(_ section: String) {
+            if usesTabs && !compact {
+                let tab = app.buttons[section]
+                if tab.exists { tab.tap() } else { element("nav-" + section).tap() }
+            } else { navigate("nav-" + section) }
+        }
+        if usesTabs { capture("inbox") }
+        task.tap()
+        let reply = app.buttons["reply-task"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        assertFits(reply)
+        capture("conversation")
+        if ProcessInfo.processInfo.environment["STORE_RESIZE"] == "1" {
+            // The host changes the active Device Hub window twice.
+            for width in [318, 424] {
+                print("TSQ_RESIZE_\(width)")
+                let window = app.windows.firstMatch
+                let expectedWidth = CGFloat(width) * 3
+                for _ in 0..<36 {
+                    if abs(window.frame.width - expectedWidth) < 2 { break }
+                    try await Task.sleep(for: .milliseconds(250))
+                }
+                XCTAssertEqual(window.frame.width, expectedWidth, accuracy: 2)
+                XCTAssertTrue(reply.waitForExistence(timeout: 5))
+                XCTAssertTrue(reply.isHittable)
+                XCTAssertFalse(reply.frame.isEmpty)
+                XCTAssertTrue(window.frame.contains(reply.frame), "Reply frame \(reply.frame) outside \(window.frame)")
+            }
+            print("TSQ_END_RESIZE")
+            for _ in 0..<36 {
+                if reply.isHittable && app.windows.firstMatch.frame.width == 466 { break }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            assertFits(reply)
+            reply.tap()
+            XCTAssertTrue(app.textViews["field-body"].waitForExistence(timeout: 5))
+            return
+        }
+        if usesTabs { back() }
+        show("Notes")
+        let note = record("n-spec")
+        XCTAssertTrue(note.waitForExistence(timeout: 6))
+        if usesTabs { capture("notes") }
+        note.tap()
+        capture("spec")
+        XCTAssertTrue(app.buttons["edit-record"].waitForExistence(timeout: 5) || app.buttons["add-comment"].exists)
+        if usesTabs { back() }
+        show("Agents")
+        let agent = record("claude")
+        XCTAssertTrue(agent.waitForExistence(timeout: 6))
+        if !usesTabs { agent.tap() }
+        capture("agents")
     }
 
     func test01EmptyProjectKeepsNavigationAndNativeLayout() async throws {
@@ -282,10 +361,18 @@ import CryptoKit
         record("task").tap()
         let reply = app.buttons["reply-task"]
         XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        let initialWidth = app.windows.firstMatch.frame.width
         defer { XCUIDevice.shared.orientation = .portrait }
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             XCUIDevice.shared.orientation = orientation
             XCTAssertTrue(reply.waitForExistence(timeout: 5))
+            let width = app.windows.firstMatch.frame.width
+            print("Conversation width \(initialWidth) → \(width)")
+            if ProcessInfo.processInfo.environment["REQUIRE_SPLIT_TRANSITION"] == "1" {
+                XCTAssertLessThan(initialWidth, 760)
+                XCTAssertEqual(width >= 760, orientation == .landscapeLeft)
+                XCTAssertEqual(app.buttons["switch-project"].exists, orientation == .landscapeLeft)
+            }
             assertFits(reply)
         }
     }
