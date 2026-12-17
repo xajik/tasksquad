@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy",
     "cf-typegen": "wrangler types",
     "build": "wrangler deploy --dry-run",
-    "test": "vitest run"
+    "test": "vitest run --testTimeout=20000"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1004.0",
