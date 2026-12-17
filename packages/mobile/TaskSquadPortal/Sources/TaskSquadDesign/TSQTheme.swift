@@ -33,7 +33,7 @@ public enum TSQTheme {
     public static let sidebar = background
 
     /// App accent. The dark value keeps white text legible on prominent buttons.
-    public static let tint = dynamic(light: 0x2563EB, dark: 0x3B82F6)
+    public static let tint = dynamic(light: 0x2563EB, dark: 0x2563EB)
     public static let primary = tint
     public static let primaryForeground = Color.white
     public static let secondary = muted
@@ -47,8 +47,8 @@ public enum TSQTheme {
     public static let ink = dynamic(light: 0x0F1117, dark: 0x0F1117)
     public static let destructive = dynamic(light: 0xB91C1C, dark: 0xF87171)
     public static let destructiveForeground = dynamic(light: 0xF8FAFC, dark: 0x17191E)
-    public static let green = dynamic(light: 0x16A34A, dark: 0x4ADE80)
-    public static let amber = dynamic(light: 0xD97706, dark: 0xFBBF24)
+    public static let green = dynamic(light: 0x126B37, dark: 0x4ADE80)
+    public static let amber = dynamic(light: 0x854800, dark: 0xFBBF24)
     public static let red = dynamic(light: 0xDC2626, dark: 0xF87171)
     public static let live = dynamic(light: 0x22C55E, dark: 0x22C55E)
     public static let warning = amber

@@ -20,7 +20,7 @@ public struct TSQBadge: View {
     }
 
     public var body: some View {
-        Text(text).font(TSQTheme.caption.weight(.semibold)).lineLimit(1)
+        Text(text).font(Font.footnote.weight(.semibold)).lineLimit(1)
             .padding(.horizontal, 8).padding(.vertical, 2)
             .foregroundStyle(foreground).background(background, in: Capsule())
             .overlay { if variant == .outline { Capsule().strokeBorder(TSQTheme.border) } }
