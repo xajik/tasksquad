@@ -132,7 +132,7 @@ The daemon creates this file automatically if it doesn't exist. You can edit it 
 # Troubleshooting Notes for this Project
 
 ## Known Issues
-- Gemini rate limits hit frequently on weekends
+- Antigravity rate limits hit frequently on weekends
 - Large TypeScript compilations often appear stuck for 5-10 minutes
 
 ## Common Fixes

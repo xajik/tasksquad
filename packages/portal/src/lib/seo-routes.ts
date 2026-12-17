@@ -14,7 +14,7 @@ export const STATIC_ROUTES: RouteMeta[] = [
     path: '/',
     title: 'TaskSquad — One Secure Place to Run Your AI Agents, With Your Team',
     description:
-      'Manage every AI project from one inbox. Agents like Claude Code, Codex and Gemini run on your own machines — your repo is never uploaded, transcripts are encrypted, access is role-based.',
+      'Manage every AI project from one inbox. Agents like Claude Code, Codex and Antigravity run on your own machines — your repo is never uploaded, transcripts are encrypted, access is role-based.',
   },
   {
     path: '/pricing',

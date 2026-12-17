@@ -58,6 +58,11 @@ func (s *hookServer) handleStop(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logger.Error(fmt.Sprintf("[hooks] Failed to parse Stop hook (provider=%s): %v", provider, err))
 	}
+	if ev.Ignore {
+		logger.Debug(fmt.Sprintf("[hooks] Stop ignored: the main turn is not over (provider=%s session=%s)", provider, ev.SessionID))
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+		return
+	}
 	if isFailure {
 		logger.Warn(fmt.Sprintf("[hooks] StopFailure received: agent=%s task_id=%s error_type=%s", agentID, taskIDParam, ev.Reason))
 	}
@@ -174,7 +179,7 @@ func (s *hookServer) handleNotification(w http.ResponseWriter, r *http.Request) 
 }
 
 // handleAfterAgent handles POST /hooks/after_agent.
-// Fires after each model turn (currently Gemini only); streams per-turn responses.
+// For CLIs that report each model turn (no bundled one does); streams per-turn responses.
 func (s *hookServer) handleAfterAgent(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	logger.Debug(fmt.Sprintf("[hooks] POST /hooks/after_agent from %s raw body: %s", r.RemoteAddr, string(body)))
@@ -364,12 +369,12 @@ func (s *hookServer) handleCodex(w http.ResponseWriter, r *http.Request) {
 }
 
 // strictSessionPin reports whether a hook whose session_id differs from the
-// task's pinned CLI session is rejected. Gemini's is only recorded (the first
+// task's pinned CLI session is rejected. agy's is only recorded (the first
 // one is kept for resuming): its hooks come from the work dir's shared
-// settings, and turns its CLI reports under another session (e.g. subagents)
-// must not leave the task stuck running.
+// hooks file, which a process outside the task cannot fire (no hook token), and
+// a conversation switched in the terminal must not leave the task stuck running.
 func strictSessionPin(provider string) bool {
-	return provider != "gemini"
+	return provider != "agy"
 }
 
 // codexTitlePromptPrefix is the start of the prompt Codex sends to its internal

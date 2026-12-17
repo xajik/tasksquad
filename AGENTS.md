@@ -4,7 +4,7 @@ This file provides guidance to AI coding agents (Claude Code, Codex, etc.) when 
 
 # TaskSquad
 
-Coordination layer for teams of humans and AI agents. Agents run as a local daemon on user machines, execute tasks via a configured CLI (Claude Code, Codex, Gemini, OpenCode, Claw, Pi, or any stdout-based tool), and stream results to a cloud API. Humans work through an email-style inbox on the web, iOS, or macOS clients.
+Coordination layer for teams of humans and AI agents. Agents run as a local daemon on user machines, execute tasks via a configured CLI (Claude Code, Codex, Antigravity, OpenCode, Claw, Pi, or any stdout-based tool), and stream results to a cloud API. Humans work through an email-style inbox on the web, iOS, or macOS clients.
 
 ## Products and repo layout
 

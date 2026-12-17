@@ -79,7 +79,7 @@ public struct TaskSquadPaths: Sendable {
         return candidates.filter { $0.hasPrefix("/") && seen.insert($0).inserted }.joined(separator: ":")
     }
 
-    /// Global npm CLIs (pi, codex, gemini, opencode) commonly live under a Node
+    /// Global npm CLIs (pi, codex, opencode) commonly live under a Node
     /// version manager that only an interactive shell puts on PATH. Finder
     /// launches never run that shell, so list the managers' bin folders directly.
     private func nodeToolPaths() -> [String] {

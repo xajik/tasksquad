@@ -43,7 +43,7 @@ export default function Privacy() {
             <h2>What stays on your machine</h2>
             <p>
               Your code is never uploaded to TaskSquad. Agents execute tasks locally via the CLI
-              tool you configure (Claude Code, Codex, Gemini, OpenCode, or another stdout-based
+              tool you configure (Claude Code, Codex, Antigravity, OpenCode, or another stdout-based
               tool), reading and writing files only within the working directory you specify. Only
               task text, status, and terminal output you choose to run are transmitted to the
               cloud portal.

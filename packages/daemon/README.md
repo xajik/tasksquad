@@ -144,7 +144,7 @@ The supervisor monitors all running agents. If a task has had no hook activity f
 | `agents[].name` | Yes | — | Display name shown in portal |
 | `agents[].command` | Yes | — | CLI command to execute (e.g. `claude`, `codex`) |
 | `agents[].work_dir` | Yes | — | Working directory for the CLI process |
-| `agents[].provider` | No | auto | Provider override: `claude-code`, `opencode`, `codex`, `stdout` |
+| `agents[].provider` | No | auto | Provider override: `claude-code`, `agy`, `opencode`, `codex`, `stdout` |
 | `supervisor.command` | No | — | CLI used for automatic recovery; section absent = supervisor disabled |
 
 ---
@@ -178,6 +178,7 @@ Providers tell the daemon how to integrate with a specific CLI tool. The provide
 | `claude-code` | `claude` | HTTP hooks (`Stop`, `Notification`) | Fully implemented |
 | `opencode` | `opencode` | — | Stub (TODO) |
 | `codex` | `codex` | Per-invocation `notify` | Interactive tmux, turn completion, follow-up |
+| `agy` | `agy` | Command hooks in `.agents/hooks.json` | Antigravity CLI (replaces `gemini`): interactive tmux, turn completion, follow-up, resume |
 | `stdout` | anything else | Process exit only | Stub |
 
 ### Claude Code (fully implemented)
@@ -245,8 +246,8 @@ command = "claude"
 {
   "task_id": "01JQZF3XKB…",
   "status": "resolved",          // "working_fine" | "resolved" | "cannot_help"
-  "summary": "Sent '2' to dismiss Gemini rate-limit prompt",
-  "found": "Gemini rate limit",
+  "summary": "Sent '2' to dismiss Antigravity rate-limit prompt",
+  "found": "Antigravity rate limit",
   "action": "Sent keystroke '2' to tmux session"
 }
 ```
@@ -287,6 +288,7 @@ packages/daemon/
 │   ├── claudecode.go  # Claude Code: writes .claude/settings.json hooks
 │   ├── opencode.go    # OpenCode stub (TODO)
 │   ├── codex.go       # Codex TUI and per-invocation notify
+│   ├── agy.go         # Antigravity CLI: writes .agents/hooks.json
 │   └── stdout.go      # Generic stdout fallback (process-exit only)
 ├── supervisor/
 │   ├── supervisor.go  # Supervisor struct, Monitor loop, verdict handling

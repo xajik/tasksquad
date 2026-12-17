@@ -212,3 +212,10 @@ func TestSafeIDRe(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintModeCmd_AgyTakesThePromptAsAnArgument(t *testing.T) {
+	want := `PATH=/b:$PATH agy -m m -p "$(cat '/tmp/p q')" >> /tmp/l 2>&1 < /dev/null`
+	if got := printModeCmd("/usr/bin/agy", "agy -m m", "/tmp/p q", "/tmp/l", "/b"); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}

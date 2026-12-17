@@ -138,56 +138,105 @@ func Take(agentID, taskID string) *Lifecycle {
 	return l
 }
 
-// geminiEvents maps Gemini CLI hook names onto the Claude Code vocabulary the
-// collector speaks. AfterTool becomes PostToolUseFailure when its
-// tool_response carries an error.
-var geminiEvents = map[string]string{
-	"BeforeTool": "PreToolUse", "AfterTool": "PostToolUse", "BeforeAgent": "UserPromptSubmit",
-	"AfterAgent": "Stop", "PreCompress": "PreCompact", "BeforeModel": "ModelRequest",
-}
-
 // hookInput is the subset of a harness hook payload the collector reads.
 // Content-bearing fields (prompt, tool_input, tool_response,
 // last_assistant_message …) are deliberately not decoded.
 type hookInput struct {
-	Event            string          `json:"hook_event_name"`
-	TranscriptPath   string          `json:"transcript_path"`
-	AgentID          string          `json:"agent_id"`
-	AgentType        string          `json:"agent_type"`
-	Source           string          `json:"source"`
-	Model            string          `json:"model"`
-	ToolName         string          `json:"tool_name"`
-	ToolUseID        string          `json:"tool_use_id"`
-	NotificationType string          `json:"notification_type"`
-	Error            string          `json:"error"`
-	Reason           string          `json:"reason"`
-	CompactReason    string          `json:"compact_reason"`
-	Trigger          string          `json:"trigger"` // older PreCompact payloads
-	ToModel          string          `json:"to_model"`
-	DurationMs       *int64          `json:"duration_ms"`           // PostToolUse: the harness's own tool timing
-	AgentTranscript  string          `json:"agent_transcript_path"` // SubagentStop
-	ToolResponse     json.RawMessage `json:"tool_response"`         // only its "error" is read (Gemini)
-	MessageID        string          `json:"message_id"`            // Usage
-	InputTokens      int64           `json:"input_tokens"`
-	OutputTokens     int64           `json:"output_tokens"`
-	CacheReadTokens  int64           `json:"cache_read_tokens"`
-	CacheWriteTokens int64           `json:"cache_write_tokens"`
-	Cost             *float64        `json:"cost"`
-	LLMRequest       struct {
-		Model string `json:"model"`
-	} `json:"llm_request"` // Gemini BeforeModel
+	Event            string   `json:"hook_event_name"`
+	TranscriptPath   string   `json:"transcript_path"`
+	AgentID          string   `json:"agent_id"`
+	AgentType        string   `json:"agent_type"`
+	Source           string   `json:"source"`
+	Model            string   `json:"model"`
+	ToolName         string   `json:"tool_name"`
+	ToolUseID        string   `json:"tool_use_id"`
+	NotificationType string   `json:"notification_type"`
+	Error            string   `json:"error"`
+	Reason           string   `json:"reason"`
+	CompactReason    string   `json:"compact_reason"`
+	Trigger          string   `json:"trigger"` // older PreCompact payloads
+	ToModel          string   `json:"to_model"`
+	DurationMs       *int64   `json:"duration_ms"`           // PostToolUse: the harness's own tool timing
+	AgentTranscript  string   `json:"agent_transcript_path"` // SubagentStop
+	MessageID        string   `json:"message_id"`            // Usage
+	InputTokens      int64    `json:"input_tokens"`
+	OutputTokens     int64    `json:"output_tokens"`
+	CacheReadTokens  int64    `json:"cache_read_tokens"`
+	CacheWriteTokens int64    `json:"cache_write_tokens"`
+	Cost             *float64 `json:"cost"`
+	startsTurn       bool     // agy: a main-session model request, which opens a turn if none is open
 }
 
-// Hook ingests one Claude Code or Gemini CLI hook payload received at now.
+// agyInput is the subset of an Antigravity CLI hook payload the collector reads.
+type agyInput struct {
+	Event              string `json:"hookEventName"`
+	ConversationID     string `json:"conversationId"`
+	RootConversationID string `json:"rootConversationId"`
+	TranscriptPath     string `json:"transcriptPath"`
+	Model              string `json:"modelName"`
+	Error              string `json:"error"`
+	TerminationReason  string `json:"terminationReason"`
+	FullyIdle          *bool  `json:"fullyIdle"`
+	ToolCall           struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"toolCall"`
+}
+
+// agyHook translates an Antigravity CLI payload into the Claude Code vocabulary
+// the collector speaks. A subagent is a conversation with another root. ok is
+// false for payloads that mean nothing here, such as a Stop with background work
+// still running: agy wakes up by itself, so the turn goes on.
+func agyHook(body []byte) (in hookInput, ok bool) {
+	var p agyInput
+	if json.Unmarshal(body, &p) != nil || p.Event == "" {
+		return in, false
+	}
+	in = hookInput{Event: p.Event, Model: p.Model, ToolName: p.ToolCall.Name, ToolUseID: p.ToolCall.ID}
+	sub := p.RootConversationID != "" && p.RootConversationID != p.ConversationID
+	if sub {
+		in.AgentID = p.ConversationID
+	} else {
+		in.TranscriptPath = p.TranscriptPath
+	}
+	switch p.Event {
+	case "SessionStart":
+		if sub {
+			in.Event = "SubagentStart"
+		}
+	case "PreInvocation":
+		in.Event, in.startsTurn = "ModelRequest", !sub
+	case "PreToolUse":
+	case "PostToolUse":
+		if p.Error != "" {
+			in.Event = "PostToolUseFailure"
+		}
+	case "Stop":
+		failed := p.TerminationReason == "ERROR"
+		if p.FullyIdle != nil && !*p.FullyIdle && !failed {
+			return in, false
+		}
+		if sub {
+			in.Event, in.AgentTranscript = "SubagentStop", p.TranscriptPath
+		} else if failed {
+			in.Event, in.Error = "StopFailure", "error"
+		}
+	default:
+		return in, false
+	}
+	return in, true
+}
+
+// Hook ingests one Claude Code or Antigravity CLI hook payload received at now.
 func (l *Lifecycle) Hook(body []byte, now time.Time) {
 	var in hookInput
-	if json.Unmarshal(body, &in) != nil || in.Event == "" {
+	if json.Unmarshal(body, &in) != nil {
 		return
 	}
-	if canonical, ok := geminiEvents[in.Event]; ok {
-		in.Event = canonical
-		if in.Event == "PostToolUse" && toolResponseFailed(in.ToolResponse) {
-			in.Event = "PostToolUseFailure"
+	if in.Event == "" {
+		var ok bool
+		if in, ok = agyHook(body); !ok {
+			return
 		}
 	}
 	l.mu.Lock()
@@ -236,8 +285,12 @@ func (l *Lifecycle) Hook(body []byte, now time.Time) {
 			}
 		}
 	case "ModelRequest":
-		if in.LLMRequest.Model != "" {
-			l.Models[in.LLMRequest.Model] = true
+		if in.Model != "" {
+			l.Models[in.Model] = true
+		}
+		if in.startsTurn && l.turnStart.IsZero() {
+			l.Prompts++
+			l.turnStart = now
 		}
 	case "UserPromptSubmit":
 		if in.MessageID != "" {
@@ -483,19 +536,4 @@ func (l *Lifecycle) Merge(r *Report) {
 		"prompts": l.Prompts, "active_ms": l.ActiveMs, "max_turn_ms": l.MaxTurnMs,
 		"hook_span_ms": span, "end_reason": l.EndReason, "cost_usd": l.CostUSD,
 	}
-}
-
-// toolResponseFailed reports whether a Gemini AfterTool tool_response object
-// carries a non-empty error. Claude's string responses never match.
-func toolResponseFailed(raw json.RawMessage) bool {
-	var resp struct {
-		Error any `json:"error"`
-	}
-	if json.Unmarshal(raw, &resp) != nil || resp.Error == nil {
-		return false
-	}
-	if s, ok := resp.Error.(string); ok {
-		return s != ""
-	}
-	return true
 }

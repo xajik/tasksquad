@@ -24,7 +24,7 @@ type Agent interface {
 	StopAndPause(cfg *config.Config, hookMessage, transcriptPath string)
 	SetWaitingInput(cfg *config.Config, message string, transcriptPath string)
 	// PushIntermediateResponse posts an agent message to the task thread without
-	// pausing the task. Used by Gemini's AfterAgent hook to stream per-turn
+	// pausing the task. Used by the after_agent hook to stream per-turn
 	// responses while the session continues running.
 	PushIntermediateResponse(cfg *config.Config, promptResponse, transcriptPath string)
 	GetMode() string
@@ -133,7 +133,7 @@ type Poller interface {
 //
 //	POST /hooks/stop               — provider Stop hook
 //	POST /hooks/notification       — provider Notification hook (waiting for input)
-//	POST /hooks/after_agent        — Gemini per-turn response
+//	POST /hooks/after_agent        — per-turn response
 //	POST /hooks/opencode           — OpenCode lifecycle events
 //	POST /hooks/codex              — Codex turn completion
 //	POST /hooks/tui-blocked        — PreToolUse/PostToolUse hook for interactive TUI prompts

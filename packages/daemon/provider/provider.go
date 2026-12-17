@@ -48,7 +48,9 @@ type Provider interface {
 var registry = map[string]func() Provider{
 	"claude-code": func() Provider { return &ClaudeCode{} },
 	"claude":      func() Provider { return &ClaudeCode{} },
-	"gemini":      func() Provider { return &Gemini{} },
+	"agy":         func() Provider { return &Agy{} },
+	"antigravity": func() Provider { return &Agy{} },
+	"gemini":      func() Provider { return &Agy{} }, // retired: see RetiredCommand
 	"opencode":    func() Provider { return &OpenCode{} },
 	"pi":          func() Provider { return &Pi{} },
 	"codex":       func() Provider { return &Codex{} },

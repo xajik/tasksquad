@@ -67,7 +67,7 @@ func TestInSync_DetectsEditAndMissingCopies(t *testing.T) {
 	if inSync(wd, "tsq-foo", "") {
 		t.Error("unknown etag must force a refetch")
 	}
-	write(t, filepath.Join(wd, ".gemini", "skills", "tsq-foo", "SKILL.md"), "edited")
+	write(t, filepath.Join(wd, ".pi", "skills", "tsq-foo", "SKILL.md"), "edited")
 	if inSync(wd, "tsq-foo", s.Etag) {
 		t.Error("edited provider copy must be detected")
 	}

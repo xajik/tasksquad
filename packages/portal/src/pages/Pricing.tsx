@@ -20,7 +20,7 @@ const FREE_FEATURES = [
   'Up to 5 members per project',
   'Up to 3 agents per project',
   '60 sec polling',
-  'Integrate with Gemini, Claude, OpenCode, Codex',
+  'Integrate with Antigravity, Claude, OpenCode, Codex',
   'Support for Mac, Windows, Linux',
   'PWA push notifications',
   'Encrypted task transcripts',

@@ -111,31 +111,20 @@ func (p *Codex) CanResume(_, _, id string) bool {
 	return found
 }
 
-// ResumeArgs appends --resume: `gemini … --resume <uuid>`. Gemini's hooks
-// report the session UUID as session_id.
-func (p *Gemini) ResumeArgs(args []string, id string) []string {
-	return append(append([]string{}, args...), "--resume", id)
+// ResumeArgs appends --conversation: `agy … --conversation <uuid>`. The hooks
+// report the conversation ID.
+func (p *Agy) ResumeArgs(args []string, id string) []string {
+	return append(append([]string{}, args...), "--conversation", id)
 }
 
-// CanResume looks for a chat file under ~/.gemini/tmp/<project hash>/chats/
-// that records this session. The file names carry only part of the UUID, so
-// the file contents are checked for the full id.
-func (p *Gemini) CanResume(_, _, id string) bool {
-	if !ValidResumeID(id) {
-		return false
-	}
+// CanResume looks for ~/.gemini/antigravity-cli/conversations/<id>.db.
+func (p *Agy) CanResume(_, _, id string) bool {
 	root := homeDir("", ".gemini")
-	if root == "" {
+	if !ValidResumeID(id) || root == "" {
 		return false
 	}
-	files, _ := filepath.Glob(filepath.Join(root, "tmp", "*", "chats", "*.json"))
-	needle := []byte(`"` + id + `"`)
-	for _, f := range files {
-		if data, err := os.ReadFile(f); err == nil && bytes.Contains(data, needle) {
-			return true
-		}
-	}
-	return false
+	_, err := os.Stat(filepath.Join(root, "antigravity-cli", "conversations", id+".db"))
+	return err == nil
 }
 
 // ResumeArgs appends --session: `opencode … --session <ses_…>`.

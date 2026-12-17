@@ -13,7 +13,7 @@ import { useRouteMeta } from '../lib/useRouteMeta'
 const SLIDES = [
   { title: 'One creative workspace for teams and agents', description: 'Bring any harness and your own servers. See every agent at work, learn together, and track every run.' },
   { title: 'Delegate like email', description: 'Send a task, follow every tool call, reply mid-task to steer, and close the session when it is done.' },
-  { title: 'Your harness, your servers', description: 'Claude Code, Codex, Gemini, OpenCode, Pi, or the agent you built yourself, running on your own machines.' },
+  { title: 'Your harness, your servers', description: 'Claude Code, Codex, Antigravity, OpenCode, Pi, or the agent you built yourself, running on your own machines.' },
   { title: 'Secure by design', description: 'Your repo and model API keys never leave your machine. Transcripts are encrypted before upload.' },
   { title: 'Planner', description: 'Split a big goal into phases, each handled by the right agent, with your approval in between.' },
   { title: 'Supervisor', description: 'When a task goes quiet, a second session inspects the terminal, unblocks it or escalates.' },

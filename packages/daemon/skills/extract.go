@@ -152,7 +152,7 @@ func runCLI(cli, prompt string, timeout time.Duration) (string, error) {
 
 // detectCLI returns the path of the first available CLI tool, or "".
 func detectCLI() string {
-	for _, name := range []string{"claude", "gemini", "opencode", "codex"} {
+	for _, name := range []string{"claude", "agy", "opencode", "codex"} {
 		if p, err := exec.LookPath(name); err == nil {
 			return p
 		}

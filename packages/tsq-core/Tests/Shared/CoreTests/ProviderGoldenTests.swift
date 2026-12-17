@@ -16,6 +16,7 @@ final class ProviderGoldenTests: PlatformTestCase {
         let formatted_prompt: String
         let stdin: String
         let initial_prompt_args: [String]?
+        let work_dir_args: [String]?
     }
 
     private func oracle() throws -> URL {
@@ -62,7 +63,7 @@ final class ProviderGoldenTests: PlatformTestCase {
     func testEveryProviderMatchesGo() throws {
         _ = try oracle()
         let prompt = "please /tsq-attach-image run é猫"
-        for command in ["claude", "codex", "gemini", "opencode", "pi", "agent", "stdout", "/usr/local/bin/claude --model x"] {
+        for command in ["claude", "codex", "agy", "opencode", "pi", "agent", "stdout", "/usr/local/bin/claude --model x"] {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("tsq-golden-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let goWork = root.appendingPathComponent("go/work"), goTmp = root.appendingPathComponent("go/tmp")
@@ -83,6 +84,7 @@ final class ProviderGoldenTests: PlatformTestCase {
             XCTAssertEqual(formatted, go.formatted_prompt, command)
             XCTAssertEqual(kind.interactive, !go.stdin.isEmpty, "\(command): typed-input (stdin) providers")
             XCTAssertEqual(kind.initialPromptArguments(formatted), go.initial_prompt_args ?? [], command)
+            XCTAssertEqual(kind.workDirArguments(goWork.path), go.work_dir_args ?? [], command)
 
             // Arguments: temp paths differ only by root.
             let goArgs = (go.setup_args ?? []).map { $0.replacingOccurrences(of: goTmp.path, with: "$TMP") }

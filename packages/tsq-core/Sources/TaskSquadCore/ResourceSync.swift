@@ -25,10 +25,10 @@ public enum ManagedResource: String, CaseIterable, Sendable {
 
 /// On-disk layout shared by the AI CLI harnesses (harness/harness.go).
 enum HarnessLayout {
-    /// .claude (Claude Code), .agents (Gemini, Codex), .agent (Claw), .gemini, .pi, .forge.
-    static let bases = [".claude", ".agents", ".agent", ".gemini", ".pi", ".forge"]
+    /// .claude (Claude Code), .agents (Antigravity, Codex), .agent (Claw), .pi, .forge.
+    static let bases = [".claude", ".agents", ".agent", ".pi", ".forge"]
     /// Slash commands also go to OpenCode.
-    static let commandBases = [".claude", ".agents", ".agent", ".gemini", ".opencode", ".pi", ".forge"]
+    static let commandBases = [".claude", ".agents", ".agent", ".opencode", ".pi", ".forge"]
     static let codexManaged = "# Managed by TaskSquad; edits are replaced on sync.\n"
     static let commandManaged = "<!-- Managed by TaskSquad command sync. -->"
     static let skillManaged = "<!-- Managed by TaskSquad skill sync. -->"

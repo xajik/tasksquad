@@ -67,7 +67,7 @@ func TestExtractTranscriptResponse_EmptyFile(t *testing.T) {
 	}
 }
 
-// openCodeTranscript matches the Gemini-compatible JSON format written by the
+// openCodeTranscript matches the JSON format written by the
 // OpenCode plugin's message.updated handler in provider/opencode.go.
 const openCodeTranscript = `{"messages":[{"type":"assistant","content":"DONE"}]}`
 

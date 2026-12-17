@@ -14,7 +14,7 @@ import (
 )
 
 // installSkill writes content to <workDir>/.tsq/skills/<name>/SKILL.md
-// and copies it to .claude/skills/<name>, .agents/skills/<name>, and .gemini/skills/<name>
+// and copies it to every harness directory, e.g. .claude/skills/<name> and .agents/skills/<name>
 // for compatibility with various agent tools.
 func installSkill(workDir string, skill remoteSkill, lock skillsLock) error {
 	if !util.ValidResourceName(skill.Name) {

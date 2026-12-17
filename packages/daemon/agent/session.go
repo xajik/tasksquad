@@ -317,7 +317,7 @@ func (a *Agent) closeSession(cfg *config.Config) {
 }
 
 // PushIntermediateResponse posts a per-turn agent message to the task thread
-// without pausing the task or changing agent mode. Called by Gemini's AfterAgent
+// without pausing the task or changing agent mode. Called by the after_agent
 // hook after each model turn so the portal shows progress while the session
 // continues running. If the server responds with close:true the session is
 // auto-closed immediately (same as StopAndPause auto-close path).

@@ -1,5 +1,5 @@
 // Package harness defines the on-disk directories used by each AI CLI agent
-// harness (Claude Code, Gemini, Codex, etc.) to load skills, sub-agents, and commands.
+// harness (Claude Code, Antigravity, Codex, etc.) to load skills, sub-agents, and commands.
 package harness
 
 import (
@@ -12,17 +12,16 @@ import (
 // agent's work directory. Each maps to a different AI CLI ecosystem:
 //
 //	.claude — Claude Code
-//	.agents — Gemini, Codex
+//	.agents — Antigravity CLI (agy), Codex
 //	.agent  — Claw Code
-//	.gemini — Gemini CLI
 //	.pi     — Pi (pi.dev)
 //	.forge  — Forge
-var All = []string{".claude", ".agents", ".agent", ".gemini", ".pi", ".forge"}
+var All = []string{".claude", ".agents", ".agent", ".pi", ".forge"}
 
 // CommandBases is the list of harness base directories that support slash
 // commands. OpenCode, Pi, and Forge are included here (they use .opencode/commands/,
 // .pi/commands/, and .forge/commands/ respectively) but use TypeScript plugins for hook delivery.
-var CommandBases = []string{".claude", ".agents", ".agent", ".gemini", ".opencode", ".pi", ".forge"}
+var CommandBases = []string{".claude", ".agents", ".agent", ".opencode", ".pi", ".forge"}
 
 // SkillDirs returns the on-disk skill directories for all harnesses under workDir.
 func SkillDirs(workDir string) []string {

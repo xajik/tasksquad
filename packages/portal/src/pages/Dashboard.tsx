@@ -1974,7 +1974,7 @@ function AgentsView({ teamId, isMaintainer, plan }: { teamId: string; isMaintain
       </div>
 
       {showHowItWorks && (
-        <HowItWorks title="Agent Connection Flow" icon={Bot} docsLink="/docs" className="mb-6" text="Agents connect to TaskSquad via periodic heartbeats, poll for assigned tasks, execute them using your configured CLI (Claude, Gemini, OpenCode, or Codex), interact with you as needed, and save execution logs for transcript viewing.">
+        <HowItWorks title="Agent Connection Flow" icon={Bot} docsLink="/docs" className="mb-6" text="Agents connect to TaskSquad via periodic heartbeats, poll for assigned tasks, execute them using your configured CLI (Claude, Antigravity, OpenCode, or Codex), interact with you as needed, and save execution logs for transcript viewing.">
           <AgentWorkflow />
         </HowItWorks>
       )}

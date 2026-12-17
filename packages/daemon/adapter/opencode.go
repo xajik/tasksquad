@@ -1,11 +1,15 @@
 package adapter
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"os"
+	"strings"
+)
 
 // OpenCodeAdapter handles sst/opencode hook payloads.
 // The tasksquad.ts plugin delivers the clean assistant text in the "message"
 // field of the stop hook, so ExtractTranscript is a fallback-only path.
-// When transcript_path is present it uses Gemini's single-JSON format.
+// When transcript_path is present it is a single JSON document.
 type OpenCodeAdapter struct{}
 
 func (OpenCodeAdapter) ParseStop(body []byte, isFailure bool) (StopEvent, error) {
@@ -40,8 +44,44 @@ func (OpenCodeAdapter) ParseAfterAgent(_ []byte) (AfterAgentEvent, error) {
 	return AfterAgentEvent{}, nil
 }
 
-// ExtractTranscript delegates to GeminiAdapter because OpenCode's transcript
-// format is identical to Gemini's single-JSON format.
+// ExtractTranscript reads the JSON the TaskSquad plugin writes:
+// {"messages": [{"type": "assistant", "content": "..."}, ...]}
+// content can be a string or an array of text blocks.
 func (OpenCodeAdapter) ExtractTranscript(path string) string {
-	return GeminiAdapter{}.ExtractTranscript(path)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var doc struct {
+		Messages []struct {
+			Type    string `json:"type"`
+			Content any    `json:"content"`
+		} `json:"messages"`
+	}
+	if json.Unmarshal(data, &doc) != nil || len(doc.Messages) == 0 {
+		return ""
+	}
+	for i := len(doc.Messages) - 1; i >= 0; i-- {
+		m := doc.Messages[i]
+		if m.Type != "gemini" && m.Type != "assistant" {
+			continue
+		}
+		if s, ok := m.Content.(string); ok {
+			return strings.TrimSpace(s)
+		}
+		if list, ok := m.Content.([]any); ok {
+			var parts []string
+			for _, block := range list {
+				if b, ok := block.(map[string]any); ok {
+					if text, ok := b["text"].(string); ok && text != "" {
+						parts = append(parts, text)
+					}
+				}
+			}
+			if len(parts) > 0 {
+				return strings.TrimSpace(strings.Join(parts, "\n"))
+			}
+		}
+	}
+	return ""
 }

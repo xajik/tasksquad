@@ -7,8 +7,6 @@ package metrics
 
 import (
 	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -199,9 +197,46 @@ func Codex(lines []string, r *Report) {
 	}
 }
 
+// Agy parses an Antigravity CLI transcript: one step per line, where every model
+// reply (PLANNER_RESPONSE) carries its own usage. input_tokens leaves out cached
+// ones and output_tokens includes thinking.
+func Agy(lines []string, r *Report) {
+	for _, line := range lines {
+		var step struct {
+			Type      string `json:"type"`
+			Model     string `json:"model"`
+			Error     string `json:"error"`
+			Input     int64  `json:"input_tokens"`
+			Output    int64  `json:"output_tokens"`
+			CacheRead int64  `json:"cache_read_tokens"`
+			ToolCalls []struct {
+				Name string `json:"name"`
+			} `json:"tool_calls"`
+		}
+		if json.Unmarshal([]byte(line), &step) != nil {
+			continue
+		}
+		if step.Type != "PLANNER_RESPONSE" {
+			if step.Type == "GENERIC" && step.Error != "" {
+				r.ToolErrors++
+			}
+			continue
+		}
+		if step.Model != "" {
+			r.Model = step.Model
+		}
+		r.InputTokens += step.Input
+		r.OutputTokens += step.Output
+		r.CacheReadTokens += step.CacheRead
+		for _, call := range step.ToolCalls {
+			r.addTool(call.Name)
+		}
+	}
+}
+
 var genericToolTypes = map[string]bool{"tool_use": true, "tool_call": true, "toolCall": true, "function_call": true, "tool-call": true}
 
-// Generic scans any JSON value (Gemini, Pi, …) for tool calls and token counts.
+// Generic scans any JSON value (Pi, Claw, …) for tool calls and token counts.
 func Generic(v any, r *Report) {
 	switch t := v.(type) {
 	case []any:
@@ -303,11 +338,6 @@ func Transcript(provider, workDir, hookTranscript, codexThread string, since tim
 		return newest(filepath.Join(dir, "agent-code", "sessions"), false, func(name string) bool {
 			return strings.HasSuffix(name, ".json")
 		}, func(path string) bool { return clawSessionCwd(path) == filepath.Clean(workDir) })
-	case "gemini":
-		sum := sha256.Sum256([]byte(workDir))
-		return newest(filepath.Join(home, ".gemini", "tmp", hex.EncodeToString(sum[:])), true, func(name string) bool {
-			return strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".jsonl")
-		})
 	}
 	return ""
 }
@@ -351,6 +381,8 @@ func Read(path, provider string, r *Report) {
 		Claude(lines, r)
 	case "codex":
 		Codex(lines, r)
+	case "agy":
+		Agy(lines, r)
 	default:
 		if strings.HasSuffix(path, ".jsonl") {
 			for _, line := range lines {

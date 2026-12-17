@@ -17,6 +17,7 @@ final class HookParseGoldenTests: PlatformTestCase {
             XCTAssertEqual(event.transcriptPath, row["transcript"] as? String, label)
             XCTAssertEqual(event.hookMessage, row["message"] as? String, label)
             XCTAssertEqual(event.isFailure, row["is_failure"] as? Bool, label)
+            XCTAssertEqual(event.ignore, row["ignore"] as? Bool ?? false, label)
             XCTAssertEqual(event.sessionID, row["session"] as? String, label)
         }
     }

@@ -24,7 +24,7 @@ const KEY_FEATURES = [
   },
   {
     title: 'Bring your own agent',
-    description: 'Claude Code, Codex, Gemini, OpenCode, Pi, or any stdout-based CLI tool.',
+    description: 'Claude Code, Codex, Antigravity, OpenCode, Pi, or any stdout-based CLI tool.',
   },
   {
     title: 'Live terminals & supervision',
@@ -74,7 +74,7 @@ export default function Landing() {
           One secure place to run all your AI agents, with your team.
         </h1>
       <p className="text-base sm:text-lg text-muted-foreground mb-8 sm:mb-10 max-w-xl">
-        Manage every AI project from one inbox. Your agents — Claude Code, Codex, Gemini, and more — run on your own machines, where your code lives, while your team delegates, supervises, and reviews together.
+        Manage every AI project from one inbox. Your agents — Claude Code, Codex, Antigravity, and more — run on your own machines, where your code lives, while your team delegates, supervises, and reviews together.
       </p>
 
       <Link

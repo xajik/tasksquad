@@ -13,9 +13,9 @@ func SetupForTask(p Provider, workDir string, port int, agentID, taskID string) 
 	setupMu.Lock()
 	defer setupMu.Unlock()
 	switch p.Name() {
-	case "gemini", "claw":
+	case "agy", "claw":
 		agentID, taskID = "$TSQ_AGENT_ID", "$TSQ_TASK_ID"
-		if runtime.GOOS == "windows" && p.Name() == "gemini" {
+		if runtime.GOOS == "windows" && p.Name() == "agy" {
 			agentID, taskID = "%TSQ_AGENT_ID%", "%TSQ_TASK_ID%"
 		}
 	case "pi", "opencode":

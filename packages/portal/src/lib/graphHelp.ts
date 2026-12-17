@@ -52,7 +52,7 @@ export const graphHelp = {
   },
   grader: {
     what: 'The agent that independently scores executed results against the goal. It must differ from the execution agents.',
-    examples: ['Gemini grading work done by ClaudeCode', 'A second Pi agent dedicated to grading']
+    examples: ['Antigravity grading work done by ClaudeCode', 'A second Pi agent dedicated to grading']
   },
   fallback: {
     what: 'Optional agent used when a primary agent is offline or keeps failing. Leave as None to wait for the primary instead.',

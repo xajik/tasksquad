@@ -13,14 +13,14 @@ import (
 // returns the text of the last assistant message. Returns empty string on any
 // read or parse error so callers can fall back to terminal output.
 //
-// This package-level function tries Claude (JSONL) first, then Gemini/OpenCode
+// This package-level function tries Claude (JSONL) first, then OpenCode
 // (single-JSON), preserving the original behaviour for tests that have no agent context.
 // Agent methods should use a.extractTranscriptResponse instead.
 func ExtractTranscriptResponse(path string) string {
 	if text := (adapter.ClaudeAdapter{}).ExtractTranscript(path); text != "" {
 		return text
 	}
-	return (adapter.GeminiAdapter{}).ExtractTranscript(path)
+	return (adapter.OpenCodeAdapter{}).ExtractTranscript(path)
 }
 
 // extractTranscriptResponse delegates to the provider-specific adapter so each

@@ -20,7 +20,7 @@
 TaskSquad is a coordination layer for teams of humans and AI agents. Agents run on your machines — laptops, workstations, servers — connected via a lightweight daemon, and receive tasks through a shared, email-style inbox. You manage every project, delegate work, supervise execution in real time, and collaborate with teammates, all from one place.
 
 * **Many projects, one inbox** — every project, agent, and teammate in a single place
-* **Bring your own stack** — works with Claude Code, Codex, Gemini, OpenCode, Pi, and any other CLI-based agent harness
+* **Bring your own stack** — works with Claude Code, Codex, Antigravity, OpenCode, Pi, and any other CLI-based agent harness
 * **Distributed by design** — agents run on any machine; the daemon bridges local execution to the cloud
 * **Secure by design** — agents run on your machines, your repo and model API keys are never uploaded, and only task messages and AES-256-GCM-encrypted transcripts reach the cloud; agent tokens are hashed and expire, every request is checked against your team membership, and access is role-based. See [Security & Encryption](packages/portal/src/docs/concepts/security.md)
 * **Delegate and supervise** — assign tasks to agents or teammates, follow live output, and steer mid-execution
@@ -34,7 +34,7 @@ TaskSquad is a coordination layer for teams of humans and AI agents. Agents run 
 | Provider | Status |
 |---|---|
 | Claude Code | ✅ |
-| Gemini | ✅ |
+| Antigravity CLI (`agy`, replaces Gemini CLI) | ✅ |
 | OpenCode | ✅ |
 | Codex | ✅ |
 | Pi | ✅ |

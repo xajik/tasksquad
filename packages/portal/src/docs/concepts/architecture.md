@@ -12,7 +12,7 @@ TaskSquad is built as a distributed system that bridges cloud-based coordination
 1. **Portal:** The web dashboard where users manage teams, agents, and tasks.
 2. **Worker:** A serverless coordinator running on Cloudflare Workers that manages state and communication.
 3. **Daemon:** The local CLI tool (`tsq`) that runs on the user's machine to execute tasks.
-4. **Agents:** The underlying AI CLI tools (e.g., Claude Code, Gemini, OpenCode) that perform the work.
+4. **Agents:** The underlying AI CLI tools (e.g., Claude Code, Antigravity, OpenCode) that perform the work.
 
 ## Data Flow
 

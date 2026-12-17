@@ -68,7 +68,7 @@ final class ResourceSyncTests: PlatformTestCase {
 
         // Skills: canonical copy, every harness dir, Codex marker after frontmatter.
         XCTAssertEqual(text(work.appendingPathComponent(".tsq/skills/tsq-default-skill/SKILL.md")), "---\nname: tsq-default-skill\ndescription: d\n---\nBody")
-        for base in [".claude", ".agent", ".gemini", ".pi", ".forge"] {
+        for base in [".claude", ".agent", ".pi", ".forge"] {
             XCTAssertEqual(text(work.appendingPathComponent("\(base)/skills/tsq-team-skill/SKILL.md")), "Team skill body", base)
         }
         XCTAssertEqual(text(work.appendingPathComponent(".agents/skills/tsq-default-skill/SKILL.md")),

@@ -14,8 +14,9 @@ func TestDetect_ByBinaryName(t *testing.T) {
 	}{
 		{"claude", "claude-code"},
 		{"/usr/local/bin/claude", "claude-code"},
-		{"gemini", "gemini"},
-		{"/home/user/.local/bin/gemini", "gemini"},
+		{"agy", "agy"},
+		{"/home/user/.local/bin/agy", "agy"},
+		{"gemini", "agy"}, // retired: RetiredCommand stops it before it runs
 		{"opencode", "opencode"},
 		{"codex", "codex"},
 		{"stdout", "stdout"},
@@ -29,17 +30,17 @@ func TestDetect_ByBinaryName(t *testing.T) {
 }
 
 func TestDetect_OverrideWins(t *testing.T) {
-	// Even if the binary is "claude", override forces gemini.
-	p := Detect("claude", "gemini")
-	if p.Name() != "gemini" {
-		t.Errorf("override ignored: got %q, want gemini", p.Name())
+	// Even if the binary is "claude", override forces agy.
+	p := Detect("claude", "agy")
+	if p.Name() != "agy" {
+		t.Errorf("override ignored: got %q, want agy", p.Name())
 	}
 }
 
 func TestDetect_OverrideCaseInsensitive(t *testing.T) {
-	p := Detect("anything", "GEMINI")
-	if p.Name() != "gemini" {
-		t.Errorf("override case-sensitivity: got %q, want gemini", p.Name())
+	p := Detect("anything", "Antigravity")
+	if p.Name() != "agy" {
+		t.Errorf("override case-sensitivity: got %q, want agy", p.Name())
 	}
 }
 
@@ -183,97 +184,6 @@ func TestProvider_ClaudeCode_SetupArgsPreToolUseMatchesAskUserQuestion(t *testin
 	if !strings.Contains(settings.Hooks.PostToolUse[0].Hooks[0].URL, "/hooks/tui-blocked") ||
 		!strings.Contains(settings.Hooks.PostToolUse[0].Hooks[0].URL, "state=off") {
 		t.Errorf("PostToolUse URL = %q, want /hooks/tui-blocked?...state=off", settings.Hooks.PostToolUse[0].Hooks[0].URL)
-	}
-}
-
-func TestProvider_Gemini_Basics(t *testing.T) {
-	p := &Gemini{}
-	if p.Name() != "gemini" {
-		t.Errorf("Name() = %q", p.Name())
-	}
-	if !p.UsesHooks() {
-		t.Error("Gemini should use hooks")
-	}
-}
-
-func TestProvider_Gemini_SetsUpAfterAgentHook(t *testing.T) {
-	// Create a temp directory for the test
-	tmpDir := t.TempDir()
-
-	p := &Gemini{}
-	err := p.Setup(tmpDir, 7374, "agent-123", "task-456")
-	if err != nil {
-		t.Fatalf("Setup failed: %v", err)
-	}
-
-	// Read the generated settings.json
-	settingsPath := tmpDir + "/.gemini/settings.json"
-	data, err := os.ReadFile(settingsPath)
-	if err != nil {
-		t.Fatalf("Failed to read settings.json: %v", err)
-	}
-
-	// Parse and verify the hooks
-	var settings map[string]any
-	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("Failed to parse settings.json: %v", err)
-	}
-
-	hooks, ok := settings["hooks"].(map[string]any)
-	if !ok {
-		t.Fatal("settings.json missing 'hooks' key")
-	}
-
-	// Only AfterAgent may drive task state; every other hook is analytics-only.
-	for event, groups := range hooks {
-		for _, g := range groups.([]any) {
-			for _, h := range g.(map[string]any)["hooks"].([]any) {
-				cmd := h.(map[string]any)["command"].(string)
-				stateful := strings.Contains(cmd, "/hooks/stop") || strings.Contains(cmd, "/hooks/notification")
-				if stateful && event != "AfterAgent" {
-					t.Errorf("%s hook drives task state: %s", event, cmd)
-				}
-				if !stateful && !strings.Contains(cmd, "/hooks/event?agent=agent-123&task_id=task-456&provider=gemini") {
-					t.Errorf("%s hook is neither the stop hook nor analytics: %s", event, cmd)
-				}
-			}
-		}
-	}
-	for _, event := range []string{"BeforeTool", "AfterTool", "BeforeAgent", "SessionEnd"} {
-		if _, ok := hooks[event]; !ok {
-			t.Errorf("missing %s analytics hook", event)
-		}
-	}
-
-	afterAgent, ok := hooks["AfterAgent"].([]any)
-	if !ok || len(afterAgent) == 0 {
-		t.Fatal("缺少 AfterAgent hook")
-	}
-
-	// Verify the hook calls /hooks/stop
-	hookConfig, ok := afterAgent[0].(map[string]any)
-	if !ok {
-		t.Fatal("AfterAgent hook config 格式错误")
-	}
-	hooksList, ok := hookConfig["hooks"].([]any)
-	if len(hooksList) == 0 {
-		t.Fatal("AfterAgent hooks list 为空")
-	}
-	cmdHook, ok := hooksList[0].(map[string]any)
-	if !ok {
-		t.Fatal("AfterAgent hook 格式错误")
-	}
-
-	cmd, ok := cmdHook["command"].(string)
-	if !ok {
-		t.Fatal("缺少 command 字段")
-	}
-	// Verify it points to /hooks/stop, not /hooks/after_agent
-	if !strings.Contains(cmd, "/hooks/stop") {
-		t.Errorf("hook command 应该包含 /hooks/stop，实际: %s", cmd)
-	}
-	if strings.Contains(cmd, "/hooks/after_agent") {
-		t.Error("hook command 不应该包含 /hooks/after_agent")
 	}
 }
 

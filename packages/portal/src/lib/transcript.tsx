@@ -1,5 +1,6 @@
 import React from 'react'
 import { type TranscriptEntry, TranscriptParser } from './transcript/base'
+import { agyParser } from './transcript/agy'
 import { claudeParser } from './transcript/claude'
 import { geminiParser } from './transcript/gemini'
 import { piParser } from './transcript/pi'
@@ -18,6 +19,7 @@ function dispatchRender(entries: TranscriptEntry[], registry: any, rawContent?: 
 
 export const parsers: TranscriptParser[] = [
   piParser,
+  agyParser,
   claudeParser,
   geminiParser,
   {

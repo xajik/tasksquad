@@ -275,7 +275,7 @@ public actor DaemonEngine {
     /// Fallback identity text read from whichever harness directory the sub-agent sync wrote it to.
     static func graphIdentityText(task: JSONValue, workDir: String) -> String? {
         guard let role = task["graph"]?["role"]?.string, let name = graphSubAgent(role: role) else { return nil }
-        for base in [".claude", ".agents", ".agent", ".gemini", ".pi", ".forge"] {
+        for base in [".claude", ".agents", ".agent", ".pi", ".forge"] {
             let url = URL(fileURLWithPath: workDir).appendingPathComponent("\(base)/agents/\(name).md")
             guard var text = try? String(contentsOf: url, encoding: .utf8) else { continue }
             if text.hasPrefix("---"), let end = text.range(of: "\n---", range: text.index(text.startIndex, offsetBy: 3)..<text.endIndex) {
@@ -503,9 +503,13 @@ public actor DaemonEngine {
             recordTyped(agentID: agentID, prompt)
             let parts = agent.configuration.command.split(whereSeparator: \.isWhitespace).map(String.init)
             guard let executable = parts.first else { throw ConfigurationError("Agent command is empty") }
+            if let reason = ProviderKind.retiredCommand(agent.configuration.command) {
+                agents[agentID]?.hookMessage = "Task could not start: " + reason
+                throw ConfigurationError("[\(name)] \(reason)")
+            }
             var arguments = Array(parts.dropFirst()) + provider.extraArguments
                 + (try provider.setupArguments(hooksPort: configuration.hooks.port, agentID: serverID(agentID), taskID: taskID))
-                + subAgent
+                + provider.workDirArguments(agent.configuration.workDir) + subAgent
             if let resumeID { arguments = provider.resumeArguments(arguments, id: resumeID) }
             var environment = environment
             environment["TSQ_AGENT_ID"] = agent.configuration.id
@@ -965,24 +969,6 @@ public actor DaemonEngine {
         Log.info("[\(latest.configuration.name)] Paused after response — tmux session kept alive, waiting for reply or close")
     }
 
-    /// Gemini AfterAgent: posts a per-turn message without changing mode.
-    private func pushIntermediate(agentID: String, response: String, transcriptPath: String) async {
-        guard let agent = agents[agentID], agent.state.mode == .running || agent.state.mode == .waitingInput else { return }
-        let text = response.isEmpty ? await Self.transcriptText(provider: agent.provider, path: transcriptPath, retry: false) : response
-        guard !text.isEmpty else { return }
-        do {
-            let result = try await post(agentID: agentID, path: "/daemon/session/message", body: .object([
-                "session_id": .string(agent.state.sessionID), "type": .string("output"), "message": .string(text),
-            ]))
-            Log.info("[\(agent.configuration.name)] Intermediate response posted (\(text.count) chars)")
-            analytics.track("task_intermediate_response", ["task_id": .string(agent.state.taskID), "agent_name": .string(agent.configuration.name)])
-            if result["close"] == .bool(true), agents[agentID]?.state.generation == agent.state.generation {
-                agents[agentID]?.autoClosed = true
-                if let session = agents[agentID]?.tmux { await session.kill() }
-            }
-        } catch { fail("[\(agent.configuration.name)] PushIntermediateResponse error: \(error.localizedDescription)") }
-    }
-
     private func deliverReply(agentID: String, reply: String, response: JSONValue) {
         guard let agent = agents[agentID], let session = agent.tmux else { return }
         // Transition before typing so a repeated heartbeat cannot deliver it twice.
@@ -1076,6 +1062,10 @@ public actor DaemonEngine {
         case "/hooks/stop":
             Log.info("[hooks] ★ POST /hooks/stop from 127.0.0.1 body: \(String(decoding: request.body, as: UTF8.self))")
             let event = HookAdapter.parseStop(provider: providerParam, body: request.body, isFailure: query["failure"] == "true")
+            if event.ignore {
+                Log.debug("[hooks] Stop ignored: the main turn is not over (provider=\(providerParam) session=\(event.sessionID))")
+                return .json(.object(["status": .string("ignored")]))
+            }
             if event.isFailure { Log.warn("[hooks] StopFailure received: agent=\(agentParam) task_id=\(taskParam) error_type=\(event.reason)") }
             Log.info("[hooks] Stop received: provider=\(providerParam) stop_reason=\(event.reason) transcript_path=\(event.transcriptPath)")
             analytics.track(event.isFailure ? "task_stop_failure" : "task_stop_received", ["task_id": .string(taskParam), "provider": .string(providerParam)])
@@ -1115,12 +1105,7 @@ public actor DaemonEngine {
             }
             return ok
         case "/hooks/after_agent":
-            Log.debug("[hooks] POST /hooks/after_agent from 127.0.0.1 raw body: \(String(decoding: request.body, as: UTF8.self))")
-            let (response, transcript) = HookAdapter.parseAfterAgent(provider: providerParam, body: request.body)
-            Log.info("[hooks] AfterAgent received: provider=\(providerParam) transcript_path=\(transcript) prompt_response_len=\(response.count)")
-            if let id = matchingAgent(agentParam, taskParam) {
-                Task { await self.pushIntermediate(agentID: id, response: response, transcriptPath: transcript) }
-            }
+            // No bundled CLI reports single model turns; Go accepts and ignores the payload too.
             return ok
         case "/hooks/tui-blocked":
             if let id = matchingAgent(agentParam, taskParam) {

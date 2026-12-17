@@ -62,8 +62,8 @@ async function notifyTeamMembers(env: Env, taskId: string, title: string, body: 
 }
 
 
-/** Providers whose CLI session the daemon knows how to resume. */
-const RESUMABLE_PROVIDERS = new Set(['claude-code', 'codex', 'gemini', 'opencode', 'pi'])
+/** Providers whose CLI session the daemon knows how to resume ('gemini': daemons up to 0.3.34). */
+const RESUMABLE_PROVIDERS = new Set(['claude-code', 'codex', 'agy', 'gemini', 'opencode', 'pi'])
 const RESUME_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 
 /**

@@ -26,6 +26,7 @@ final class SupervisorTests: PlatformTestCase {
             Supervisor.printModeCommand(cli: "/usr/local/bin/codex", fullCommand: "codex -m m", promptFile: "/tmp/p q", logFile: "/tmp/l'x", daemonBinDir: "/tmp/b in"),
             Supervisor.printModeCommand(cli: "/usr/bin/claude", fullCommand: "claude --x", promptFile: "/tmp/p", logFile: "/tmp/l", daemonBinDir: "/bin dir"),
             Supervisor.printModeCommand(cli: "/usr/bin/opencode", fullCommand: "opencode -m a/b", promptFile: "/tmp/p", logFile: "/tmp/l", daemonBinDir: ""),
+            Supervisor.printModeCommand(cli: "/usr/bin/agy", fullCommand: "agy -m m", promptFile: "/tmp/p q", logFile: "/tmp/l", daemonBinDir: "/b"),
             Supervisor.cleanLine("abc\rdef \u{1b}[31mred\u{1b}[0m\t "),
             String(Supervisor.isSafeID("01JQZF3XKBP5TYNQWN6KV3M8AZ")),
         ]

@@ -1,4 +1,3 @@
-import Crypto
 import Foundation
 
 /// Aggregate usage for one session, posted to POST /daemon/session/metrics.
@@ -106,7 +105,26 @@ public enum SessionReportParser {
         }
     }
 
-    // MARK: Gemini, Pi and other JSON/JSONL transcripts
+    // MARK: Antigravity CLI — ~/.gemini/antigravity-cli/brain/<conversation>/…/transcript_full.jsonl
+
+    /// One step per line; every model reply (PLANNER_RESPONSE) carries its own usage.
+    /// input_tokens leaves out cached ones and output_tokens includes thinking.
+    public static func agy(_ lines: some Sequence<Substring>, into report: inout SessionReport) {
+        for line in lines {
+            guard let step = parse(line) else { continue }
+            guard step["type"]?.string == "PLANNER_RESPONSE" else {
+                if step["type"]?.string == "GENERIC", step["error"]?.string?.isEmpty == false { report.toolErrors += 1 }
+                continue
+            }
+            if let model = step["model"]?.string, !model.isEmpty { report.model = model }
+            report.inputTokens += int(step["input_tokens"])
+            report.outputTokens += int(step["output_tokens"])
+            report.cacheReadTokens += int(step["cache_read_tokens"])
+            for call in step["tool_calls"]?.array ?? [] { report.addTool(call["name"]?.string ?? "") }
+        }
+    }
+
+    // MARK: Pi, Claw and other JSON/JSONL transcripts
 
     /// Format-agnostic scan: tool calls are objects with a tool-ish `type` (or a
     /// `functionCall`/`toolCall`) and a name; token counts use the common key names.
@@ -168,9 +186,6 @@ public enum SessionReportParser {
                       let cwd = (try? JSONDecoder().decode(JSONValue.self, from: data))?["cwd"]?.string, !cwd.isEmpty else { return false }
                 return URL(fileURLWithPath: cwd).standardizedFileURL.path == want
             }
-        case .gemini:
-            let hash = SHA256.hash(data: Data(workDir.utf8)).map { String(format: "%02x", $0) }.joined()
-            return newest(in: home.appendingPathComponent(".gemini/tmp/\(hash)"), recursive: true) { ["json", "jsonl"].contains($0.pathExtension) }
         default: return nil
         }
     }
@@ -184,6 +199,7 @@ public enum SessionReportParser {
         switch provider {
         case .claudeCode: claude(lines, into: &report)
         case .codex: codex(lines, into: &report)
+        case .agy: agy(lines, into: &report)
         default:
             if url.pathExtension == "jsonl" { lines.compactMap(parse).forEach { generic($0, into: &report) } }
             else if let value = parse(Substring(text)) { generic(value, into: &report) }

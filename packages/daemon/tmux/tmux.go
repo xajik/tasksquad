@@ -30,7 +30,7 @@ func NormalizeSessionName(arg string) string {
 }
 
 // SessionReadyWait is how long to wait after starting a tmux session before
-// sending the initial prompt. CLI tools (Claude Code, Gemini, etc.) need time
+// sending the initial prompt. CLI tools (Claude Code, Claw, etc.) need time
 // to initialise their TUI before they can accept keyboard input.
 const SessionReadyWait = 15 * time.Second
 

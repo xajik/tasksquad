@@ -30,8 +30,6 @@ final class SessionLifecycle: @unchecked Sendable {
     private struct Usage { var input = 0, output = 0, cacheRead = 0, cacheWrite = 0, toolErrors = 0 }
 
     static let maxKeys = 200
-    private static let geminiEvents = ["BeforeTool": "PreToolUse", "AfterTool": "PostToolUse", "BeforeAgent": "UserPromptSubmit",
-                                       "AfterAgent": "Stop", "PreCompress": "PreCompact", "BeforeModel": "ModelRequest"]
     static let codexToolItems: Set<String> = ["function_call", "custom_tool_call", "local_shell_call", "web_search_call", "tool_search_call"]
 
     private var firstEvent: Date?, lastEvent: Date?
@@ -83,15 +81,15 @@ final class SessionLifecycle: @unchecked Sendable {
     // MARK: Hooks (Go: Lifecycle.Hook)
 
     func hook(_ body: Data, now: Date) {
-        guard let decoded = try? JSONDecoder().decode(JSONValue.self, from: body), case .object(let input) = decoded else { return }
+        guard let decoded = try? JSONDecoder().decode(JSONValue.self, from: body), case .object(var input) = decoded else { return }
+        if input["hook_event_name"] == nil {
+            guard let translated = Self.agyHook(input) else { return }
+            input = translated
+        }
         func text(_ key: String) -> String { input[key]?.string ?? "" }
         func int(_ key: String) -> Int { input[key]?.number.map { Int($0) } ?? 0 }
-        var event = text("hook_event_name")
+        let event = text("hook_event_name")
         guard !event.isEmpty else { return }
-        if let canonical = Self.geminiEvents[event] {
-            event = canonical
-            if event == "PostToolUse", Self.toolResponseFailed(input["tool_response"]) { event = "PostToolUseFailure" }
-        }
         if firstEvent == nil { firstEvent = now }
         lastEvent = now
         Self.bump(&events, event)
@@ -115,7 +113,8 @@ final class SessionLifecycle: @unchecked Sendable {
                 if !model.isEmpty { subagents[key]!.model = model }
             }
         case "ModelRequest":
-            if let requested = input["llm_request"]?["model"]?.string, !requested.isEmpty { models.insert(requested) }
+            if !model.isEmpty { models.insert(model) }
+            if input["starts_turn"] == .bool(true), turnStart == nil { prompts += 1; turnStart = now }
         case "UserPromptSubmit":
             let id = text("message_id")
             if !id.isEmpty, !usageSeen.insert("prompt:" + id).inserted { break }
@@ -185,13 +184,39 @@ final class SessionLifecycle: @unchecked Sendable {
     /// microseconds first absorbs Double error (0.3 s must not become 299 ms).
     private static func ms(_ interval: TimeInterval) -> Int { Int((interval * 1_000_000).rounded()) / 1000 }
 
-    private static func toolResponseFailed(_ response: JSONValue?) -> Bool {
-        guard case .object(let object)? = response, let error = object["error"] else { return false }
-        switch error {
-        case .null: return false
-        case .string(let s): return !s.isEmpty
-        default: return true
+    /// Translates an Antigravity CLI payload into the Claude Code vocabulary the collector
+    /// speaks (Go: agyHook). A subagent is a conversation with another root. nil for payloads
+    /// that mean nothing here, such as a Stop with background work still running: agy wakes
+    /// up by itself, so the turn goes on.
+    private static func agyHook(_ p: [String: JSONValue]) -> [String: JSONValue]? {
+        func text(_ key: String) -> String { p[key]?.string ?? "" }
+        var event = text("hookEventName")
+        let root = text("rootConversationId"), failed = text("terminationReason") == "ERROR"
+        let sub = !root.isEmpty && root != text("conversationId")
+        var out: [String: JSONValue] = ["model": .string(text("modelName"))]
+        out["tool_name"] = p["toolCall"]?["name"]
+        out["tool_use_id"] = p["toolCall"]?["id"]
+        if sub { out["agent_id"] = .string(text("conversationId")) } else { out["transcript_path"] = .string(text("transcriptPath")) }
+        switch event {
+        case "SessionStart": if sub { event = "SubagentStart" }
+        case "PreInvocation":
+            event = "ModelRequest"
+            out["starts_turn"] = .bool(!sub)
+        case "PreToolUse": break
+        case "PostToolUse": if !text("error").isEmpty { event = "PostToolUseFailure" }
+        case "Stop":
+            if p["fullyIdle"] == .bool(false), !failed { return nil }
+            if sub {
+                event = "SubagentStop"
+                out["agent_transcript_path"] = .string(text("transcriptPath"))
+            } else if failed {
+                event = "StopFailure"
+                out["error"] = .string("error")
+            }
+        default: return nil
         }
+        out["hook_event_name"] = .string(event)
+        return out
     }
 
     // MARK: Report merge (Go: Lifecycle.Merge)

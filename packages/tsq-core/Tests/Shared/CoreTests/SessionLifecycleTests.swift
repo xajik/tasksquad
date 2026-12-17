@@ -64,30 +64,57 @@ final class SessionLifecycleTests: PlatformTestCase {
         XCTAssertEqual(r.tools, ["Read": 4]); XCTAssertEqual(r.toolErrors, 2)
     }
 
-    func testGeminiHooks() {
+    func testAgyHooks() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let main = folder.appendingPathComponent("main.jsonl"), sub = folder.appendingPathComponent("sub.jsonl")
+        try Data(#"""
+        {"type":"USER_INPUT","content":"secret"}
+        {"type":"PLANNER_RESPONSE","model":"gemini-3.1-pro-low","input_tokens":20,"cache_read_tokens":30,"output_tokens":13,"tool_calls":[{"name":"read_file","args":{}},{"name":"read_file","args":{}}]}
+        {"type":"GENERIC","error":"ENOENT"}
+        {"type":"PLANNER_RESPONSE","model":"gemini-3.1-pro-low","input_tokens":5,"output_tokens":2,"content":"done"}
+        """#.utf8).write(to: main)
+        try Data(#"{"type":"PLANNER_RESPONSE","model":"gemini-3-flash","input_tokens":7,"output_tokens":1}"#.utf8).write(to: sub)
         let t0 = Date(timeIntervalSince1970: 2000)
-        func at(_ ms: Int) -> Date { t0.addingTimeInterval(Double(ms) / 1000) }
         let l = SessionLifecycle()
-        hook(l, at(0), #"{"hook_event_name":"SessionStart","source":"startup","transcript_path":"/g/chat.json"}"#)
-        hook(l, at(10), #"{"hook_event_name":"BeforeAgent","prompt":"secret"}"#)
-        hook(l, at(20), #"{"hook_event_name":"BeforeModel","llm_request":{"model":"gemini-3-pro","messages":[]}}"#)
-        // Two overlapping read_file calls without ids pair oldest-first.
-        hook(l, at(100), #"{"hook_event_name":"BeforeTool","tool_name":"read_file","tool_input":{"path":"a"}}"#)
-        hook(l, at(150), #"{"hook_event_name":"BeforeTool","tool_name":"read_file","tool_input":{"path":"b"}}"#)
-        hook(l, at(300), #"{"hook_event_name":"AfterTool","tool_name":"read_file","tool_response":{"llmContent":"x","error":null}}"#)
-        hook(l, at(400), #"{"hook_event_name":"AfterTool","tool_name":"read_file","tool_response":{"llmContent":"","error":"ENOENT"}}"#)
-        hook(l, at(500), #"{"hook_event_name":"BeforeTool","tool_name":"run_shell_command"}"#)
-        hook(l, at(600), #"{"hook_event_name":"PreCompress","trigger":"auto"}"#)
-        hook(l, at(1010), #"{"hook_event_name":"AfterAgent","prompt_response":"secret"}"#)
-        hook(l, at(1100), #"{"hook_event_name":"SessionEnd","reason":"exit"}"#)
-        var r = SessionReport(); r.provider = "gemini"
-        l.merge(into: &r, provider: .gemini)
+        func send(_ ms: Int, _ event: String, _ conversation: String, _ path: URL, _ model: String, _ rest: String) {
+            hook(l, t0.addingTimeInterval(Double(ms) / 1000),
+                 #"{"hookEventName":"\#(event)","conversationId":"\#(conversation)","rootConversationId":"r","transcriptPath":"\#(path.path)","modelName":"\#(model)"\#(rest)}"#)
+        }
+        func root(_ ms: Int, _ event: String, _ rest: String = "") { send(ms, event, "r", main, "gemini-3.1-pro-low", rest) }
+        func child(_ ms: Int, _ event: String, _ rest: String = "") { send(ms, event, "s", sub, "gemini-3-flash", rest) }
+        root(0, "SessionStart")
+        root(10, "PreInvocation", #","invocationNum":0"#)
+        root(100, "PreToolUse", #","toolCall":{"id":"1","name":"read_file","args":{"path":"secret"}}"#)
+        root(150, "PreToolUse", #","toolCall":{"id":"2","name":"read_file"}"#)
+        root(300, "PostToolUse", #","toolCall":{"id":"1","name":"read_file"},"error":"""#)
+        root(400, "PostToolUse", #","toolCall":{"id":"2","name":"read_file"},"error":"ENOENT""#)
+        child(410, "SessionStart")
+        child(420, "PreInvocation")
+        child(430, "PreToolUse", #","toolCall":{"id":"3","name":"run_command"}"#)
+        // The main turn waits for the subagent, which then wakes it up.
+        root(450, "Stop", #","terminationReason":"NO_TOOL_CALL","fullyIdle":false"#)
+        child(610, "Stop", #","terminationReason":"NO_TOOL_CALL","fullyIdle":true"#)
+        root(700, "PreInvocation")
+        root(1010, "Stop", #","terminationReason":"NO_TOOL_CALL","fullyIdle":true"#)
+
+        var r = SessionReport(); r.provider = "agy"
+        XCTAssertEqual(l.transcriptPath, main.path)
+        SessionReportParser.read(main, provider: .agy, into: &r)
+        XCTAssertEqual(r.toolErrors, 1); XCTAssertEqual(r.inputTokens, 25); XCTAssertEqual(r.outputTokens, 15); XCTAssertEqual(r.cacheReadTokens, 30)
+        l.merge(into: &r, provider: .agy)
         XCTAssertEqual(l.tools["read_file"], .init(calls: 2, errors: 1, totalMs: 450, maxMs: 250))
-        XCTAssertEqual(l.tools["run_shell_command"]?.unfinished, 1)
-        XCTAssertEqual(r.tools["read_file"], 2); XCTAssertEqual(r.toolErrors, 1)
-        XCTAssertEqual(r.model, "gemini-3-pro"); XCTAssertEqual(r.turns, 1)
-        XCTAssertEqual(l.activeMs, 1000); XCTAssertEqual(l.compactions["auto"], 1)
-        XCTAssertEqual(l.endReason, "exit"); XCTAssertEqual(l.events["ModelRequest"], 1)
+        XCTAssertEqual(l.tools["run_command"]?.subagent, 1); XCTAssertEqual(l.tools["run_command"]?.unfinished, 1)
+        XCTAssertEqual(l.subagents["unknown"]?.runs, 1); XCTAssertEqual(l.subagents["unknown"]?.totalMs, 200)
+        XCTAssertEqual(l.subagents["unknown"]?.inputTokens, 7); XCTAssertEqual(l.subagents["unknown"]?.model, "gemini-3-flash")
+        XCTAssertEqual(r.tools["read_file"], 2); XCTAssertEqual(r.toolErrors, 1); XCTAssertEqual(r.turns, 1)
+        XCTAssertEqual(r.model, "gemini-3.1-pro-low"); XCTAssertEqual(r.inputTokens, 32)
+        XCTAssertEqual(l.activeMs, 1000); XCTAssertEqual(l.events["Stop"], 1); XCTAssertEqual(l.events["ModelRequest"], 3)
+
+        root(1100, "PreInvocation")
+        root(1200, "Stop", #","terminationReason":"ERROR","error":"secret","fullyIdle":false"#)
+        XCTAssertEqual(l.stopFailures["error"], 1); XCTAssertEqual(l.prompts, 2)
     }
 
     func testOpenCodeUsageAndDuplicates() {

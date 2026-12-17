@@ -28,7 +28,7 @@ func TestFor_KnownProviders(t *testing.T) {
 	}{
 		{"claude-code", "adapter.ClaudeAdapter"},
 		{"claude", "adapter.ClaudeAdapter"},
-		{"gemini", "adapter.GeminiAdapter"},
+		{"agy", "adapter.AgyAdapter"},
 		{"codex", "adapter.CodexAdapter"},
 		{"opencode", "adapter.OpenCodeAdapter"},
 		{"stdout", "adapter.StdoutAdapter"},
@@ -130,57 +130,42 @@ func TestClaudeAdapter_ExtractTranscript_Missing(t *testing.T) {
 	}
 }
 
-// ── GeminiAdapter ─────────────────────────────────────────────────────────────
+// ── AgyAdapter ────────────────────────────────────────────────────────────────
 
-const geminiTranscript = `{"messages":[{"type":"user","content":"ping"},{"type":"gemini","content":"Gemini reply"}]}`
-const geminiTranscriptArray = `{"messages":[{"type":"gemini","content":[{"text":"part1"},{"text":"part2"}]}]}`
-
-func TestGeminiAdapter_ParseStop(t *testing.T) {
-	body := []byte(`{"reason":"end_turn","transcript_path":"/tmp/g.json"}`)
-	ev, err := adapter.GeminiAdapter{}.ParseStop(body, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ev.Reason != "end_turn" {
-		t.Errorf("Reason = %q", ev.Reason)
-	}
-	if ev.IsFailure {
-		t.Error("IsFailure should be false")
+func TestAgyAdapter_ParseStop(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want adapter.StopEvent
+	}{
+		"turn ended": {`{"terminationReason":"NO_TOOL_CALL","error":"","fullyIdle":true,"transcriptPath":"/t.jsonl","conversationId":"c","rootConversationId":"c"}`,
+			adapter.StopEvent{Reason: "NO_TOOL_CALL", TranscriptPath: "/t.jsonl", SessionID: "c"}},
+		"background work": {`{"terminationReason":"NO_TOOL_CALL","fullyIdle":false,"conversationId":"c","rootConversationId":"c"}`,
+			adapter.StopEvent{Reason: "NO_TOOL_CALL", SessionID: "c", Ignore: true}},
+		"subagent": {`{"terminationReason":"NO_TOOL_CALL","fullyIdle":true,"conversationId":"s","rootConversationId":"c"}`,
+			adapter.StopEvent{Reason: "NO_TOOL_CALL", SessionID: "s", Ignore: true}},
+		"failed": {`{"terminationReason":"ERROR","error":"quota","fullyIdle":false,"conversationId":"c","rootConversationId":"c"}`,
+			adapter.StopEvent{Reason: "ERROR", SessionID: "c", HookMessage: "quota", IsFailure: true}},
+	} {
+		if got, err := (adapter.AgyAdapter{}).ParseStop([]byte(tc.body), false); err != nil || got != tc.want {
+			t.Errorf("%s: got %+v, %v", name, got, err)
+		}
 	}
 }
 
-func TestGeminiAdapter_ParseStop_ErrorReason(t *testing.T) {
-	body := []byte(`{"reason":"error","transcript_path":""}`)
-	ev, _ := adapter.GeminiAdapter{}.ParseStop(body, false)
-	if !ev.IsFailure {
-		t.Error("IsFailure should be true when reason=error")
+func TestAgyAdapter_ExtractTranscript(t *testing.T) {
+	first := `{"type":"USER_INPUT","content":"hi"}
+{"type":"PLANNER_RESPONSE","content":"Let me look.","tool_calls":[{"name":"read_file","args":{}}]}
+{"type":"GENERIC","content":"file text"}
+{"type":"PLANNER_RESPONSE","content":" Reply\n"}
+{"type":"SYSTEM_MESSAGE","content":"note"}
+`
+	if got := (adapter.AgyAdapter{}).ExtractTranscript(writeTempFile(t, "t.jsonl", first)); got != "Reply" {
+		t.Errorf("got %q", got)
 	}
-}
-
-func TestGeminiAdapter_ParseAfterAgent(t *testing.T) {
-	body := []byte(`{"prompt_response":"per-turn text","transcript_path":"/tmp/g.json"}`)
-	ev, err := adapter.GeminiAdapter{}.ParseAfterAgent(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ev.PromptResponse != "per-turn text" {
-		t.Errorf("PromptResponse = %q", ev.PromptResponse)
-	}
-}
-
-func TestGeminiAdapter_ExtractTranscript_String(t *testing.T) {
-	path := writeTempFile(t, "t.json", geminiTranscript)
-	got := adapter.GeminiAdapter{}.ExtractTranscript(path)
-	if got != "Gemini reply" {
-		t.Errorf("got %q, want %q", got, "Gemini reply")
-	}
-}
-
-func TestGeminiAdapter_ExtractTranscript_ArrayContent(t *testing.T) {
-	path := writeTempFile(t, "t.json", geminiTranscriptArray)
-	got := adapter.GeminiAdapter{}.ExtractTranscript(path)
-	if got != "part1\npart2" {
-		t.Errorf("got %q, want %q", got, "part1\npart2")
+	// A turn without text must not repeat the previous turn's reply.
+	silent := first + `{"type":"USER_INPUT","content":"again"}` + "\n" + `{"type":"PLANNER_RESPONSE","thinking":"hm"}`
+	if got := (adapter.AgyAdapter{}).ExtractTranscript(writeTempFile(t, "t.jsonl", silent)); got != "" {
+		t.Errorf("got %q, want nothing", got)
 	}
 }
 
@@ -210,13 +195,14 @@ func TestOpenCodeAdapter_ParseAfterAgent_Noop(t *testing.T) {
 	}
 }
 
-func TestOpenCodeAdapter_ExtractTranscript_DelegatesGemini(t *testing.T) {
-	// OpenCode transcript is Gemini-compatible JSON format
-	content := `{"messages":[{"type":"assistant","content":"DONE"}]}`
-	path := writeTempFile(t, "t.json", content)
-	got := adapter.OpenCodeAdapter{}.ExtractTranscript(path)
-	if got != "DONE" {
-		t.Errorf("got %q, want DONE", got)
+func TestOpenCodeAdapter_ExtractTranscript(t *testing.T) {
+	for content, want := range map[string]string{
+		`{"messages":[{"type":"user","content":"ping"},{"type":"assistant","content":"DONE"}]}`:    "DONE",
+		`{"messages":[{"type":"assistant","content":[{"text":"part1"},{"text":"part2"}]}]}`: "part1\npart2",
+	} {
+		if got := (adapter.OpenCodeAdapter{}).ExtractTranscript(writeTempFile(t, "t.json", content)); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }
 
@@ -282,16 +268,8 @@ func TestClaudeNotificationSessionID(t *testing.T) {
 	}
 }
 
-func TestGeminiAndOpenCodeReportTheirSession(t *testing.T) {
-	ev, _ := adapter.GeminiAdapter{}.ParseStop([]byte(`{"reason":"end_turn","prompt_response":"hi","session_id":"6f75c202-a633-4804-8b23-5937aa47f17f"}`), false)
-	if ev.SessionID != "6f75c202-a633-4804-8b23-5937aa47f17f" {
-		t.Fatalf("gemini stop: %+v", ev)
-	}
-	nev, _ := adapter.GeminiAdapter{}.ParseNotification([]byte(`{"message":"m","session_id":"g-1"}`))
-	if nev.SessionID != "g-1" {
-		t.Fatalf("gemini notification: %+v", nev)
-	}
-	ev, _ = adapter.OpenCodeAdapter{}.ParseStop([]byte(`{"stop_reason":"idle","message":"done","session_id":"ses_abc"}`), false)
+func TestOpenCodeReportsItsSession(t *testing.T) {
+	ev, _ := adapter.OpenCodeAdapter{}.ParseStop([]byte(`{"stop_reason":"idle","message":"done","session_id":"ses_abc"}`), false)
 	if ev.SessionID != "ses_abc" || ev.HookMessage != "done" {
 		t.Fatalf("opencode stop: %+v", ev)
 	}

@@ -10,8 +10,6 @@
  ".claude/skills/tsq-default-skill/SKILL.md": "---\nname: tsq-default-skill\ndescription: d2\n---\nBody v2",
  ".forge/commands/ship.md": "Ship it v2",
  ".forge/skills/tsq-default-skill/SKILL.md": "---\nname: tsq-default-skill\ndescription: d2\n---\nBody v2",
- ".gemini/commands/ship.md": "Ship it v2",
- ".gemini/skills/tsq-default-skill/SKILL.md": "---\nname: tsq-default-skill\ndescription: d2\n---\nBody v2",
  ".opencode/commands/ship.md": "Ship it v2",
  ".pi/commands/ship.md": "Ship it v2",
  ".pi/skills/tsq-default-skill/SKILL.md": "---\nname: tsq-default-skill\ndescription: d2\n---\nBody v2",

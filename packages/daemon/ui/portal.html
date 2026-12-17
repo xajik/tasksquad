@@ -1597,10 +1597,11 @@ function detectFormat(text) {
     const obj = JSON.parse(text);
     if (obj && obj.kind === 'main' && Array.isArray(obj.messages)) return 'gemini';
   } catch(_) {}
-  // Claude: NDJSON where first line has a 'type' field
+  // Antigravity: NDJSON steps with a step_index. Claude: NDJSON where first line has a 'type' field
   const firstLine = text.split('\n')[0].trim();
   try {
     const obj = JSON.parse(firstLine);
+    if (obj && typeof obj.step_index === 'number') return 'agy';
     if (obj && typeof obj.type === 'string') return 'claude';
   } catch(_) {}
   return 'text';
@@ -1679,6 +1680,7 @@ function txToggle(id) {
 function buildTranscriptHtml(text, fmt) {
   if (fmt === 'claude') return buildClaudeTranscript(text);
   if (fmt === 'gemini') return buildGeminiTranscript(text);
+  if (fmt === 'agy') return buildAgyTranscript(text);
   return '<pre class="tx-text">' + txEsc(text) + '</pre>';
 }
 
@@ -1820,7 +1822,38 @@ function buildGeminiTranscript(text) {
   return html || '<div style="color:hsl(210 20% 50%);padding:12px;font-size: 12px">No renderable messages</div>';
 }
 
-function renderGeminiMessage(msg) {
+/* ── Antigravity (agy) JSONL renderer: same messages, one step per line ── */
+
+function buildAgyTranscript(text) {
+  const messages = [];
+  let open = []; // tool results follow their calls in order, without naming them
+  for (const line of text.split('\n')) {
+    let step;
+    try { step = JSON.parse(line); } catch { continue; }
+    if (!step) continue;
+    if (step.type === 'USER_INPUT') {
+      const m = /<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/.exec(step.content || '');
+      messages.push({ type: 'user', content: (m ? m[1] : step.content || '').trim() });
+    } else if (step.type === 'PLANNER_RESPONSE') {
+      const input = (step.input_tokens || 0) + (step.cache_read_tokens || 0), output = step.output_tokens || 0;
+      const toolCalls = (step.tool_calls || []).map(c => ({ name: c.name, args: c.args }));
+      open = toolCalls.slice();
+      messages.push({
+        content: step.content, model: step.model, toolCalls,
+        thoughts: step.thinking ? [{ description: step.thinking }] : [],
+        tokens: input + output > 0 ? { input, output, cached: step.cache_read_tokens, total: input + output } : null,
+      });
+    } else if (step.type === 'GENERIC' && open.length) {
+      const call = open.shift();
+      call.result = [{ functionResponse: { response: { output: step.content || step.error || '(no output)' } } }];
+      if (step.error || step.exit_code) call.status = 'error';
+    }
+  }
+  return messages.map(m => renderGeminiMessage(m, 'Antigravity')).join('')
+    || '<div style="color:hsl(210 20% 50%);padding:12px;font-size: 12px">No renderable messages</div>';
+}
+
+function renderGeminiMessage(msg, label = 'Gemini') {
   const type = msg.type === 'user' ? 'user' : 'gemini';
 
   if (type === 'user') {
@@ -1894,7 +1927,7 @@ function renderGeminiMessage(msg) {
   if (!parts) return '';
 
   return '<div class="tx-entry">'
-    + '<div class="tx-role tx-gemini">Gemini' + (msg.model ? ' <span style="font-size: 12px;font-weight:400;opacity:.6">' + txEsc(msg.model) + '</span>' : '') + '</div>'
+    + '<div class="tx-role tx-gemini">' + label + (msg.model ? ' <span style="font-size: 12px;font-weight:400;opacity:.6">' + txEsc(msg.model) + '</span>' : '') + '</div>'
     + '<div class="tx-body tx-gemini">' + parts + '</div>'
     + '</div>';
 }

@@ -51,7 +51,7 @@ final class SkillFilesTests: PlatformTestCase {
         func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: work.appendingPathComponent(path).path) }
 
         await sync.syncAll()
-        for base in [".tsq", ".claude", ".agent", ".gemini", ".pi", ".forge"] {
+        for base in [".tsq", ".claude", ".agent", ".pi", ".forge"] {
             let directory = work.appendingPathComponent("\(base)/skills/deploy")
             XCTAssertEqual(text("\(base)/skills/deploy/scripts/run.sh"), "#!/bin/sh\n", base)
             XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("assets/logo.bin")), Data([0, 255]), base)

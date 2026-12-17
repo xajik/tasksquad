@@ -101,37 +101,72 @@ func TestRegistryTakePreservesConcurrentTasks(t *testing.T) {
 	}
 }
 
-func TestLifecycleGeminiHooks(t *testing.T) {
+func TestLifecycleAgyHooks(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, lines string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(lines), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	main := write("main.jsonl", `{"type":"USER_INPUT","content":"secret"}
+{"type":"PLANNER_RESPONSE","model":"gemini-3.1-pro-low","input_tokens":20,"cache_read_tokens":30,"output_tokens":13,"tool_calls":[{"name":"read_file","args":{}},{"name":"read_file","args":{}}]}
+{"type":"GENERIC","error":"ENOENT"}
+{"type":"PLANNER_RESPONSE","model":"gemini-3.1-pro-low","input_tokens":5,"output_tokens":2,"content":"done"}
+`)
+	sub := write("sub.jsonl", `{"type":"PLANNER_RESPONSE","model":"gemini-3-flash","input_tokens":7,"output_tokens":1}
+`)
 	t0 := time.Unix(2_000, 0)
 	at := func(ms int) time.Time { return t0.Add(time.Duration(ms) * time.Millisecond) }
 	l := newLifecycle()
-	hook(l, at(0), `{"hook_event_name":"SessionStart","source":"startup","transcript_path":"/g/chat.json"}`)
-	hook(l, at(10), `{"hook_event_name":"BeforeAgent","prompt":"secret"}`)
-	hook(l, at(20), `{"hook_event_name":"BeforeModel","llm_request":{"model":"gemini-3-pro","messages":[]}}`)
-	// Two overlapping read_file calls without ids pair oldest-first.
-	hook(l, at(100), `{"hook_event_name":"BeforeTool","tool_name":"read_file","tool_input":{"path":"a"}}`)
-	hook(l, at(150), `{"hook_event_name":"BeforeTool","tool_name":"read_file","tool_input":{"path":"b"}}`)
-	hook(l, at(300), `{"hook_event_name":"AfterTool","tool_name":"read_file","tool_response":{"llmContent":"x","error":null}}`)
-	hook(l, at(400), `{"hook_event_name":"AfterTool","tool_name":"read_file","tool_response":{"llmContent":"","error":"ENOENT"}}`)
-	hook(l, at(500), `{"hook_event_name":"BeforeTool","tool_name":"run_shell_command"}`)
-	hook(l, at(600), `{"hook_event_name":"PreCompress","trigger":"auto"}`)
-	hook(l, at(1010), `{"hook_event_name":"AfterAgent","prompt_response":"secret"}`)
-	hook(l, at(1100), `{"hook_event_name":"SessionEnd","reason":"exit"}`)
+	root := func(ms int, event, rest string) {
+		hook(l, at(ms), `{"hookEventName":"`+event+`","conversationId":"r","rootConversationId":"r","transcriptPath":"`+main+`","modelName":"gemini-3.1-pro-low"`+rest+`}`)
+	}
+	child := func(ms int, event, rest string) {
+		hook(l, at(ms), `{"hookEventName":"`+event+`","conversationId":"s","rootConversationId":"r","transcriptPath":"`+sub+`","modelName":"gemini-3-flash"`+rest+`}`)
+	}
+	root(0, "SessionStart", "")
+	root(10, "PreInvocation", `,"invocationNum":0`)
+	root(100, "PreToolUse", `,"toolCall":{"id":"1","name":"read_file","args":{"path":"secret"}}`)
+	root(150, "PreToolUse", `,"toolCall":{"id":"2","name":"read_file"}`)
+	root(300, "PostToolUse", `,"toolCall":{"id":"1","name":"read_file"},"error":""`)
+	root(400, "PostToolUse", `,"toolCall":{"id":"2","name":"read_file"},"error":"ENOENT"`)
+	child(410, "SessionStart", "")
+	child(420, "PreInvocation", "")
+	child(430, "PreToolUse", `,"toolCall":{"id":"3","name":"run_command"}`)
+	// The main turn waits for the subagent, which then wakes it up.
+	root(450, "Stop", `,"terminationReason":"NO_TOOL_CALL","fullyIdle":false`)
+	child(610, "Stop", `,"terminationReason":"NO_TOOL_CALL","fullyIdle":true`)
+	root(700, "PreInvocation", "")
+	root(1010, "Stop", `,"terminationReason":"NO_TOOL_CALL","fullyIdle":true`)
 
-	r := New("gemini")
+	r := New("agy")
+	Read(l.TranscriptPath(), "agy", r)
+	if r.ToolErrors != 1 || r.InputTokens != 25 || r.OutputTokens != 15 || r.CacheReadTokens != 30 {
+		t.Errorf("transcript: %+v", r)
+	}
 	l.Merge(r)
-	rf := l.Tools["read_file"]
-	if rf.Calls != 2 || rf.Errors != 1 || rf.TotalMs != 200+250 || rf.MaxMs != 250 {
+	if rf := l.Tools["read_file"]; rf.Calls != 2 || rf.Errors != 1 || rf.TotalMs != 200+250 || rf.MaxMs != 250 {
 		t.Errorf("read_file = %+v", rf)
 	}
-	if l.Tools["run_shell_command"].Unfinished != 1 {
-		t.Errorf("run_shell_command = %+v", l.Tools["run_shell_command"])
+	if rc := l.Tools["run_command"]; rc.Subagent != 1 || rc.Unfinished != 1 {
+		t.Errorf("run_command = %+v", rc)
 	}
-	if r.Tools["read_file"] != 2 || r.ToolErrors != 1 || r.Model != "gemini-3-pro" || r.Turns != 1 {
-		t.Errorf("report tools=%v errors=%d model=%q turns=%d", r.Tools, r.ToolErrors, r.Model, r.Turns)
+	if st := l.Subagents["unknown"]; st == nil || st.Runs != 1 || st.TotalMs != 200 || st.InputTokens != 7 || st.Model != "gemini-3-flash" {
+		t.Errorf("subagent = %+v", st)
 	}
-	if l.ActiveMs != 1000 || l.Compactions["auto"] != 1 || l.EndReason != "exit" || l.Events["ModelRequest"] != 1 {
-		t.Errorf("active=%d compactions=%v end=%q events=%v", l.ActiveMs, l.Compactions, l.EndReason, l.Events)
+	if r.Tools["read_file"] != 2 || r.ToolErrors != 1 || r.Model != "gemini-3.1-pro-low" || r.Turns != 1 || r.InputTokens != 32 {
+		t.Errorf("report = %+v", r)
+	}
+	if l.ActiveMs != 1000 || l.Events["Stop"] != 1 || l.Events["ModelRequest"] != 3 {
+		t.Errorf("active=%d events=%v", l.ActiveMs, l.Events)
+	}
+
+	root(1100, "PreInvocation", "")
+	root(1200, "Stop", `,"terminationReason":"ERROR","error":"secret","fullyIdle":false`)
+	if l.StopFailures["error"] != 1 || l.Prompts != 2 {
+		t.Errorf("failures=%v prompts=%d", l.StopFailures, l.Prompts)
 	}
 }
 

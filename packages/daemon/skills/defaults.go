@@ -53,7 +53,7 @@ func Installed(workDir, name string) bool {
 	if _, err := os.Stat(filepath.Join(skillDir(workDir, name), "SKILL.md")); err == nil {
 		return true
 	}
-	for _, rel := range []string{".claude/skills", ".agents/skills", ".gemini/skills", ".pi/skills", ".forge/skills"} {
+	for _, rel := range []string{".claude/skills", ".agents/skills", ".pi/skills", ".forge/skills"} {
 		if _, err := os.Stat(filepath.Join(workDir, rel, name, "SKILL.md")); err == nil {
 			return true
 		}

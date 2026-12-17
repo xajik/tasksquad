@@ -31,7 +31,8 @@ function ThoughtsSection({ thoughts }: { thoughts: Array<{ subject: string; desc
   )
 }
 
-function createGeminiRenderers(): RendererRegistry {
+/** Also renders Antigravity CLI turns, which agy.ts converts to the same entries. */
+export function createGeminiRenderers(label = 'Gemini'): RendererRegistry {
   return {
     user: (entry, i) => {
       let text = ''
@@ -111,7 +112,7 @@ function createGeminiRenderers(): RendererRegistry {
       return (
         <div key={entry.id || i} className="space-y-3">
           <div className="flex items-center gap-2">
-            <div className="text-[10px] uppercase tracking-widest font-bold text-indigo-600/80">Gemini</div>
+            <div className="text-[10px] uppercase tracking-widest font-bold text-indigo-600/80">{label}</div>
             {entry.model && <div className="text-[9px] text-muted-foreground/60 px-1 border border-border/40 rounded bg-muted/30">{entry.model}</div>}
           </div>
           <div className="space-y-2 pl-3 border-l-2 border-indigo-500/20">{contentEls}</div>
@@ -144,5 +145,5 @@ export const geminiParser = {
       return []
     }
   },
-  getRenderers: createGeminiRenderers,
+  getRenderers: () => createGeminiRenderers(),
 }

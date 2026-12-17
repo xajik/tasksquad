@@ -13,6 +13,7 @@ type StopEvent struct {
 	TranscriptPath string
 	HookMessage    string // pre-extracted final text (OpenCode "message" field); empty for others
 	IsFailure      bool
+	Ignore         bool // the hook does not end the main session's turn (agy subagents and background work)
 	// SessionID is the CLI tool's own hook-reported session identifier
 	// (e.g. Claude Code's "session_id"), when the provider includes one.
 	// Used by hooks/handlers.go to reject a Stop hook that fired from a
@@ -32,7 +33,7 @@ type NotificationEvent struct {
 }
 
 // AfterAgentEvent is the normalized result of parsing a /hooks/after_agent payload.
-// Only Gemini produces this event; other adapters return the zero value.
+// No bundled CLI produces this event; adapters return the zero value.
 type AfterAgentEvent struct {
 	PromptResponse string
 	TranscriptPath string
@@ -49,7 +50,7 @@ type Adapter interface {
 	ParseNotification(body []byte) (NotificationEvent, error)
 
 	// ParseAfterAgent parses a raw /hooks/after_agent body.
-	// Non-Gemini adapters return a zero-value AfterAgentEvent and nil error.
+	// Bundled adapters return a zero-value AfterAgentEvent and nil error.
 	ParseAfterAgent(body []byte) (AfterAgentEvent, error)
 
 	// ExtractTranscript reads the provider-specific transcript file at path and
@@ -61,7 +62,7 @@ type Adapter interface {
 // adapterRegistry maps provider names to their Adapter implementations.
 // Unknown names (including "") fall back to ClaudeAdapter via For().
 var adapterRegistry = map[string]Adapter{
-	"gemini":   GeminiAdapter{},
+	"agy":      AgyAdapter{},
 	"codex":    CodexAdapter{},
 	"opencode": OpenCodeAdapter{},
 	"pi":       PiAdapter{},
@@ -71,7 +72,7 @@ var adapterRegistry = map[string]Adapter{
 
 // For returns the Adapter for the given provider name.
 // The name matches the values returned by provider.Provider.Name():
-// "claude-code", "gemini", "codex", "opencode", "stdout".
+// "claude-code", "agy", "codex", "opencode", "stdout".
 // Unknown names (including "") fall back to ClaudeAdapter, which matches the
 // existing default behaviour for StopFailure hooks that omit ?provider=.
 func For(providerName string) Adapter {

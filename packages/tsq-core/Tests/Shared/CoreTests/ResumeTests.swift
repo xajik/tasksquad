@@ -13,8 +13,8 @@ final class ResumeTests: PlatformTestCase {
     }
 
     func testResumableProviders() {
-        XCTAssertEqual(Set(ProviderKind.allCases.filter(\.resumable)), [.claudeCode, .codex, .gemini, .opencode, .pi])
-        XCTAssertFalse(ProviderKind.strictSessionPin(provider: "gemini"), "Gemini's session id only records, never gates hooks")
+        XCTAssertEqual(Set(ProviderKind.allCases.filter(\.resumable)), [.claudeCode, .codex, .agy, .opencode, .pi])
+        XCTAssertFalse(ProviderKind.strictSessionPin(provider: "agy"), "agy's conversation id only records, never gates hooks")
         XCTAssertTrue(ProviderKind.strictSessionPin(provider: "opencode"))
         XCTAssertTrue(ProviderKind.strictSessionPin(provider: ""))
     }
@@ -24,7 +24,7 @@ final class ResumeTests: PlatformTestCase {
         let codex = ProviderKind.codex.resumeArguments(["--no-alt-screen", "-c", "notify=[]"], id: id)
             + ProviderKind.codex.initialPromptArguments("hello")
         XCTAssertEqual(codex, ["resume", "--no-alt-screen", "-c", "notify=[]", id, "--", "hello"])
-        XCTAssertEqual(ProviderKind.gemini.resumeArguments(["-m", "x"], id: id), ["-m", "x", "--resume", id])
+        XCTAssertEqual(ProviderKind.agy.resumeArguments(["-m", "x"], id: id), ["-m", "x", "--conversation", id])
         XCTAssertEqual(ProviderKind.opencode.resumeArguments(["--print-logs"], id: "ses_abc"), ["--print-logs", "--session", "ses_abc"])
         XCTAssertEqual(ProviderKind.pi.resumeArguments(["-p", "reply"], id: id), ["--session", id, "-p", "reply"])
     }
@@ -59,19 +59,19 @@ final class ResumeTests: PlatformTestCase {
         XCTAssertFalse(resumes6, "a partial id must not match")
     }
 
-    func testGeminiCanResumeFromAChatFileNamingTheSession() async throws {
+    func testAgyCanResumeOnlyAStoredConversation() async throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }
         let environment = ["HOME": home.path]
-        let gemini = ProviderKind.gemini
-        let missing = await gemini.canResume(id: id, environment: environment)
+        let agy = ProviderKind.agy
+        let missing = await agy.canResume(id: id, environment: environment)
         XCTAssertFalse(missing)
-        let chats = home.appendingPathComponent(".gemini/tmp/0123abcd/chats")
-        try FileManager.default.createDirectory(at: chats, withIntermediateDirectories: true)
-        try Data(#"{"sessionId": "\#(id)", "messages": []}"#.utf8).write(to: chats.appendingPathComponent("session-2026-10-28T09-00-6f75c202.json"))
-        let found = await gemini.canResume(id: id, environment: environment)
+        let store = home.appendingPathComponent(".gemini/antigravity-cli/conversations")
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        try Data().write(to: store.appendingPathComponent(id + ".db"))
+        let found = await agy.canResume(id: id, environment: environment)
         XCTAssertTrue(found)
-        let partial = await gemini.canResume(id: "6f75c202", environment: environment)
+        let partial = await agy.canResume(id: "6f75c202", environment: environment)
         XCTAssertFalse(partial, "a partial id must not match")
     }
 
@@ -130,9 +130,8 @@ final class ResumeTests: PlatformTestCase {
         XCTAssertEqual(HookAdapter.parseStop(provider: "pi", body: body, isFailure: false).sessionID, piID)
     }
 
-    func testGeminiAndOpenCodeStopsCarryTheirSession() {
+    func testOpenCodeStopCarriesItsSession() {
         let body = Data(#"{"reason":"end_turn","stop_reason":"idle","session_id":"s-1","message":"m"}"#.utf8)
-        XCTAssertEqual(HookAdapter.parseStop(provider: "gemini", body: body, isFailure: false).sessionID, "s-1")
         XCTAssertEqual(HookAdapter.parseStop(provider: "opencode", body: body, isFailure: false).sessionID, "s-1")
     }
 
@@ -172,7 +171,6 @@ final class ResumeTests: PlatformTestCase {
         let body = Data(#"{"message":"Claude needs your permission","session_id":"cli-1"}"#.utf8)
         XCTAssertEqual(HookAdapter.notificationSessionID(provider: "", body: body), "cli-1")
         XCTAssertEqual(HookAdapter.notificationSessionID(provider: "claude-code", body: body), "cli-1")
-        XCTAssertEqual(HookAdapter.notificationSessionID(provider: "gemini", body: body), "cli-1")
         XCTAssertEqual(HookAdapter.notificationSessionID(provider: "opencode", body: body), "")
     }
 

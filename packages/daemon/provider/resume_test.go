@@ -100,23 +100,21 @@ func TestResumableProviders(t *testing.T) {
 	}
 }
 
-func TestGeminiResume(t *testing.T) {
+func TestAgyResume(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	p := &Gemini{}
-	if got := p.ResumeArgs([]string{"-m", "x"}, testResumeID); !reflect.DeepEqual(got, []string{"-m", "x", "--resume", testResumeID}) {
+	p := &Agy{}
+	if got := p.ResumeArgs([]string{"-m", "x"}, testResumeID); !reflect.DeepEqual(got, []string{"-m", "x", "--conversation", testResumeID}) {
 		t.Fatalf("got %v", got)
 	}
 	if p.CanResume("", "", testResumeID) {
 		t.Fatal("missing store must not resume")
 	}
-	chats := filepath.Join(home, ".gemini", "tmp", "0123abcd", "chats")
-	os.MkdirAll(chats, 0o755)
-	// File names carry only part of the UUID; the contents name the session.
-	os.WriteFile(filepath.Join(chats, "session-2026-10-28T09-00-6f75c202.json"),
-		[]byte(`{"sessionId": "`+testResumeID+`", "messages": []}`), 0o644)
+	store := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
+	os.MkdirAll(store, 0o755)
+	os.WriteFile(filepath.Join(store, testResumeID+".db"), nil, 0o644)
 	if !p.CanResume("", "", testResumeID) {
-		t.Fatal("chat file recording the session must resume")
+		t.Fatal("a stored conversation must resume")
 	}
 	if p.CanResume("", "", "6f75c202") {
 		t.Fatal("a partial id must not match")

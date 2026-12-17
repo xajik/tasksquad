@@ -13,7 +13,7 @@ requests, and turn-based responses.
 
 ## Overview
 
-When an agent is launched, the daemon configures the underlying provider (e.g., Claude Code, Gemini) to call specific HTTP
+When an agent is launched, the daemon configures the underlying provider (e.g., Claude Code, Antigravity) to call specific HTTP
 endpoints on the local hook server. These hooks enable the daemon to:
 - **Pause or stop sessions** when the model finishes its task or crashes.
 - **Update task state** to "Waiting for Input" when the model requires user interaction.
@@ -32,7 +32,7 @@ Signals that the agent is waiting for user input.
 - **Effect**: Updates the task status to "Waiting for Input" in the portal.
 
 ### `POST /hooks/after_agent`
-Used by providers that support turn-based streaming (e.g., Gemini).
+For providers that report single model turns. No bundled provider uses it.
 - **Parameters**: `agent`, `task_id`, `provider`.
 - **Effect**: Posts intermediate responses to the task thread without pausing the session.
 
@@ -57,9 +57,17 @@ Claude Code is configured via `.claude/settings.json` with HTTP hooks for `Stop`
 }
 ```
 
-### Gemini CLI
-Gemini CLI uses command hooks in `.gemini/settings.json` that execute `curl` to signal `SessionEnd`, `Notification`, and
-`AfterAgent` events.
+### Antigravity CLI
+Antigravity CLI (`agy`, the successor of Gemini CLI) uses command hooks in `.agents/hooks.json`. TaskSquad manages the
+`tasksquad` entry and keeps every other hook in the file. The commands run `curl` and do nothing outside a TaskSquad task:
+- `Stop` posts to `/hooks/stop`. The daemon ignores it for subagents and while background commands are still running,
+  because `agy` continues by itself after those.
+- `PreToolUse`/`PostToolUse` for `ask_question` post to `/hooks/tui-blocked`, so you can answer in the live terminal.
+- All events also post to `/hooks/event` for session analytics.
+
+The daemon trusts the agent's `work_dir` for that session only. Install `agy` and sign in by running it once, then set
+`command = "agy --dangerously-skip-permissions"`. Skills live in `.agents/skills`. An agent whose command is still
+`gemini` fails its tasks with a message that says how to switch.
 
 ### OpenCode
 OpenCode uses a TypeScript plugin (`.opencode/plugins/tasksquad.ts`) that listens to internal events like `session.idle` and
@@ -88,7 +96,7 @@ The daemon also exposes hooks for internal components to report progress:
 
 - [OpenCode Plugins](https://opencode.ai/docs/plugins/)
 - [Codex Hooks](https://developers.openai.com/codex/hooks)
-- [Gemini CLI Hooks](https://geminicli.com/docs/hooks/)
+- [Antigravity Hooks](https://antigravity.google/docs/hooks/)
 - [Claude Code Hooks](https://code.claude.com/docs/en/hooks#notification)
 - [OpenClaw Automation](https://docs.openclaw.ai/automation/hooks)
 

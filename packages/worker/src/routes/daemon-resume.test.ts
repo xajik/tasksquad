@@ -3,7 +3,8 @@ import type { Env, DaemonContext } from '../types.js'
 import { parallelHeartbeat, parseResume, sessionClose } from './daemon.js'
 
 describe('parseResume', () => {
-  it('accepts claude, codex, gemini and opencode session ids', () => {
+  it('accepts claude, codex, agy, gemini and opencode session ids', () => {
+    expect(parseResume('agy', '6f75c202-a633-4804-8b23-5937aa47f17f')?.provider).toBe('agy')
     expect(parseResume('gemini', '6f75c202-a633-4804-8b23-5937aa47f17f')?.provider).toBe('gemini')
     expect(parseResume('opencode', 'ses_f07f24b9affeNBpP0gLeMlv0Zj')?.session_id).toBe('ses_f07f24b9affeNBpP0gLeMlv0Zj')
     expect(parseResume('claude-code', '6f75c202-a633-4804-8b23-5937aa47f17f'))

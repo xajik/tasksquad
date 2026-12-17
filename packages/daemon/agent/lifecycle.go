@@ -300,6 +300,9 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 	// so an unrelated process in the same directory can't fire this task's
 	// hooks. See provider.Provider.SetupArgs.
 	extraArgs = append(extraArgs, a.prov.SetupArgs(cfg.Hooks.Port, a.Config.ID, taskID)...)
+	if p, ok := a.prov.(interface{ WorkDirArgs(string) []string }); ok {
+		extraArgs = append(extraArgs, p.WorkDirArgs(a.Config.WorkDir)...)
+	}
 	if subAgent != nil {
 		extraArgs = append(extraArgs, subAgent...)
 		logger.Info(fmt.Sprintf("[%s] graph task %s runs as sub-agent %s", a.Config.Name, taskID, subAgent[1]))
@@ -346,6 +349,14 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 
 	var outputReader io.Reader
 	usingTmux := false
+
+	if reason := provider.RetiredCommand(a.Config.Command); reason != "" {
+		logger.Error(fmt.Sprintf("[%s] %s", a.Config.Name, reason))
+		a.SetHookMessage("Task could not start: " + reason)
+		close(outputDone)
+		a.complete(cfg, string(agentmode.StatusCrashed))
+		return
+	}
 
 	// ── tmux path (required for stdin-based providers) ────────────────────────
 	if stdinData != "" {

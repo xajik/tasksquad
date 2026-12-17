@@ -10,7 +10,7 @@ import (
 // PiAdapter handles pi.dev hook payloads.
 // The tasksquad.ts extension delivers the final assistant text in the "message"
 // field of the stop hook, so ExtractTranscript is a fallback-only path.
-// When transcript_path is present it uses Gemini's single-JSON format.
+// When transcript_path is present it is Pi's JSONL session file.
 type PiAdapter struct{}
 
 func (PiAdapter) ParseStop(body []byte, isFailure bool) (StopEvent, error) {

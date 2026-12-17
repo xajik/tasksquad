@@ -9,10 +9,11 @@ import Glibc
 /// Hook URLs, file locations and generated file contents match the Go daemon so
 /// either implementation can serve the same work directories.
 public enum ProviderKind: String, CaseIterable, Sendable {
-    case claudeCode = "claude-code", gemini, opencode, pi, codex, stdout, claw
+    case claudeCode = "claude-code", agy, opencode, pi, codex, stdout, claw
 
     private static let registry: [String: ProviderKind] = [
-        "claude-code": .claudeCode, "claude": .claudeCode, "gemini": .gemini, "opencode": .opencode,
+        "claude-code": .claudeCode, "claude": .claudeCode, "agy": .agy, "antigravity": .agy,
+        "gemini": .agy, /* retired: see retiredCommand */ "opencode": .opencode,
         "pi": .pi, "codex": .codex, "stdout": .stdout, "claw": .claw,
     ]
 
@@ -20,7 +21,7 @@ public enum ProviderKind: String, CaseIterable, Sendable {
     public var cliName: String {
         switch self {
         case .claudeCode: "claude"
-        case .gemini: "gemini"
+        case .agy: "agy"
         case .opencode: "opencode"
         case .pi: "pi"
         case .codex: "codex"
@@ -50,12 +51,35 @@ public enum ProviderKind: String, CaseIterable, Sendable {
         default: []
         }
     }
-    public var environment: [String: String] { self == .gemini ? ["GEMINI_TRUST_WORKSPACE": "1"] : [:] }
+    public var environment: [String: String] { [:] }
 
-    /// Codex queues its first prompt from argv; typing it at startup could answer
-    /// a trust or onboarding dialog instead.
-    public var promptInArguments: Bool { self == .codex }
-    public func initialPromptArguments(_ prompt: String) -> [String] { self == .codex ? ["--", prompt] : [] }
+    /// Codex and agy queue their first prompt from argv; typing it at startup could
+    /// answer a trust or onboarding dialog instead.
+    public var promptInArguments: Bool { self == .codex || self == .agy }
+    public func initialPromptArguments(_ prompt: String) -> [String] {
+        switch self {
+        case .codex: ["--", prompt]
+        // The = form keeps a prompt that starts with "-" from being read as a flag.
+        case .agy: ["--prompt-interactive=" + prompt]
+        default: []
+        }
+    }
+
+    /// Trusts workDir for this agy process only: an untrusted folder opens a "Do you
+    /// trust this project?" dialog that nobody would answer. --settings is never saved.
+    public func workDirArguments(_ workDir: String) -> [String] {
+        guard self == .agy else { return [] }
+        let settings: GoJSONValue = ["trustedWorkspaces": [.string(workDir)]]
+        return ["--settings", settings.marshal()]
+    }
+
+    /// Why command can't run any more, or nil (Go: provider.RetiredCommand).
+    public static func retiredCommand(_ command: String) -> String? {
+        guard let first = command.split(whereSeparator: \.isWhitespace).first,
+              URL(fileURLWithPath: String(first)).lastPathComponent.lowercased() == "gemini" else { return nil }
+        return "Gemini CLI was replaced by Antigravity CLI. Install it (https://antigravity.google/docs/), sign in by running `agy` once, "
+            + "then set command = \"agy --dangerously-skip-permissions\" for this agent in ~/.tasksquad/config.toml."
+    }
 
     private static let skillInvocation = try! NSRegularExpression(pattern: "(^|[\\s])/(tsq-[A-Za-z0-9_-]+)\\b")
     /// Codex invokes skills as `$name`; other harnesses keep TaskSquad's `/name`.
@@ -90,7 +114,7 @@ public enum ProviderKind: String, CaseIterable, Sendable {
     func setupForTask(workDir: String, hooksPort: Int, agentID: String, taskID: String, hookToken: String) throws {
         let ids: (String, String)
         switch self {
-        case .gemini, .claw: ids = ("$TSQ_AGENT_ID", "$TSQ_TASK_ID")
+        case .agy, .claw: ids = ("$TSQ_AGENT_ID", "$TSQ_TASK_ID")
         case .opencode, .pi:
             ids = (#"" + encodeURIComponent(process.env.TSQ_AGENT_ID ?? "") + ""#,
                    #"" + encodeURIComponent(process.env.TSQ_TASK_ID ?? "") + ""#)
@@ -105,13 +129,8 @@ public enum ProviderKind: String, CaseIterable, Sendable {
         let root = URL(fileURLWithPath: workDir, isDirectory: true)
         let fileManager = FileManager.default
         switch self {
-        case .gemini:
-            // AfterAgent fires on every model turn: the completion signal, like Claude's Stop.
-            let stop = "http://localhost:\(hooksPort)/hooks/stop?agent=\(agentID)&task_id=\(taskID)&provider=gemini"
-            var hooks: [String: [GoJSONValue]] = ["AfterAgent": [Self.geminiGroup(name: "tasksquad-stop", url: stop)]]
-            let event = "http://localhost:\(hooksPort)/hooks/event?agent=\(agentID)&task_id=\(taskID)&provider=gemini"
-            for name in Self.geminiLifecycleEvents { hooks[name, default: []].append(Self.geminiGroup(name: "tasksquad-analytics", url: event)) }
-            try Self.writeHooks(root.appendingPathComponent(".gemini/settings.json"), hooks: hooks)
+        case .agy:
+            try Self.writeAgyHooks(root.appendingPathComponent(".agents/hooks.json"), port: hooksPort, agentID: agentID, taskID: taskID)
         case .claw:
             try Self.writeManagedBlock(root.appendingPathComponent(".agent/settings.local.toml"),
                                        block: Self.clawHooks(port: hooksPort, agentID: agentID, taskID: taskID, hookToken: hookToken))
@@ -189,16 +208,40 @@ public enum ProviderKind: String, CaseIterable, Sendable {
         return ["hooks": .object(hooks.mapValues(GoJSONValue.array))]
     }
 
-    /// Gemini analytics events; AfterModel is left out as it fires per streamed chunk.
-    static let geminiLifecycleEvents = ["SessionStart", "BeforeAgent", "AfterAgent", "BeforeModel", "BeforeTool", "AfterTool",
-                                        "Notification", "PreCompress", "SessionEnd"]
+    /// agy analytics events. PreInvocation fires once per model request.
+    static let agyLifecycleEvents = ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"]
 
-    /// POSTs the hook payload and answers `{}`, as Gemini's command-hook contract requires.
-    private static func geminiGroup(name: String, url: String) -> GoJSONValue {
-        ["matcher": "*", "hooks": [[
-            "name": .string(name), "type": "command", "timeout": 5000,
-            "command": .string("curl -sS -X POST \"\(url)\" -H \"Content-Type: application/json\" -H \"Authorization: Bearer $TSQ_HOOK_TOKEN\" -d @- > /dev/null 2>&1; printf '{}'"),
-        ]]]
+    /// Writes the "tasksquad" entry of agy's hooks file and keeps every other hook in it.
+    private static func writeAgyHooks(_ url: URL, port: Int, agentID: String, taskID: String) throws {
+        let base = "http://localhost:\(port)/hooks", query = "agent=\(agentID)&task_id=\(taskID)&provider=agy"
+        // POSTs the payload and answers `{}`, as the command hook contract requires. Outside a
+        // task (a person running agy in this folder) there is no hook token and nothing is sent.
+        func hook(_ url: String) -> GoJSONValue {
+            ["type": "command", "timeout": .int(lifecycleHookTimeout), "command":
+                .string("[ -n \"$TSQ_HOOK_TOKEN\" ] && curl -sS -m \(lifecycleHookTimeout) -X POST \"\(url)\" -H \"Content-Type: application/json\" -H \"Authorization: Bearer $TSQ_HOOK_TOKEN\" --data-binary @- > /dev/null 2>&1; printf '{}'")]
+        }
+        // Only the tool events take a matcher; the others list their handlers directly.
+        func tool(_ matcher: String, _ url: String) -> GoJSONValue { ["matcher": .string(matcher), "hooks": [hook(url)]] }
+        var hooks: [String: [GoJSONValue]] = [
+            "Stop": [hook("\(base)/stop?\(query)")],
+            "PreToolUse": [tool("ask_question", "\(base)/tui-blocked?\(query)&state=on")],
+            "PostToolUse": [tool("ask_question", "\(base)/tui-blocked?\(query)&state=off")],
+        ]
+        for event in agyLifecycleEvents {
+            let target = "\(base)/event?\(query)"
+            hooks[event, default: []].append(event.hasSuffix("ToolUse") ? tool("*", target) : hook(target))
+        }
+        var file: [String: GoJSONValue] = [:]
+        if let data = try? Data(contentsOf: url), !String(decoding: data, as: UTF8.self).allSatisfy(\.isWhitespace) {
+            let parsed = try? GoJSONValue.parse(data, strict: true).float64
+            guard let parsed, parsed.object != nil || parsed == .null else {
+                throw ConfigurationError("\(url.path) is not valid JSON, so TaskSquad cannot add its hooks")
+            }
+            file = parsed.object ?? [:]
+        }
+        file["tasksquad"] = .object(hooks.mapValues(GoJSONValue.array))
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(GoJSONValue.object(file).marshal(indent: "  ").utf8).write(to: url)
     }
 
     /// agent-code's events mapped to the names the lifecycle collector reads.
@@ -270,16 +313,6 @@ public enum ProviderKind: String, CaseIterable, Sendable {
     private static func httpHook(_ url: String) -> GoJSONValue {
         ["matcher": "*", "hooks": [["type": "http", "url": .string(url)]]]
     }
-
-    /// Merges into an existing settings file, replacing only its "hooks" key
-    /// (Go: provider/settings.go, json.Unmarshal into a map then MarshalIndent).
-    private static func writeHooks(_ url: URL, hooks: [String: [GoJSONValue]]) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var existing: [String: GoJSONValue] = [:]
-        if let data = try? Data(contentsOf: url), let object = try? GoJSONValue.parse(data, strict: true).float64.object { existing = object }
-        existing["hooks"] = .object(hooks.mapValues(GoJSONValue.array))
-        try Data(GoJSONValue.object(existing).marshal(indent: "  ").utf8).write(to: url)
-    }
 }
 
 /// Ports packages/daemon/adapter: normalized hook payloads and transcript reads.
@@ -289,6 +322,8 @@ public struct HookStopEvent: Equatable, Sendable {
     public var hookMessage = ""
     public var isFailure = false
     public var sessionID = ""
+    /// The hook does not end the main session's turn (agy subagents and background work).
+    public var ignore = false
 }
 
 public enum HookAdapter {
@@ -307,9 +342,14 @@ public enum HookAdapter {
         case "codex":
             return HookStopEvent(reason: s("error_type"), transcriptPath: s("transcript_path"),
                                  hookMessage: s("last-assistant-message"), isFailure: isFailure, sessionID: s("thread-id"))
-        case "gemini":
-            return HookStopEvent(reason: s("reason"), transcriptPath: s("transcript_path"), hookMessage: s("prompt_response"),
-                                 isFailure: isFailure || s("reason") == "error", sessionID: s("session_id"))
+        case "agy":
+            // agy also fires Stop for subagents (their own conversation) and when a turn ends with
+            // background work still running; it wakes up by itself after those.
+            let failed = isFailure || s("terminationReason") == "ERROR"
+            let root = s("rootConversationId")
+            return HookStopEvent(reason: s("terminationReason"), transcriptPath: s("transcriptPath"), hookMessage: failed ? s("error") : "",
+                                 isFailure: failed, sessionID: s("conversationId"),
+                                 ignore: (!root.isEmpty && root != s("conversationId")) || (p["fullyIdle"] == .bool(false) && !failed))
         case "opencode", "pi":
             // The OpenCode plugin reports its main (non-subagent) session; Pi's is in its session file name.
             return HookStopEvent(reason: s("stop_reason"), transcriptPath: s("transcript_path"), hookMessage: s("message"),
@@ -343,18 +383,12 @@ public enum HookAdapter {
 
     /// The CLI's own session ID in a Notification payload. Claude Code's
     /// Notification can fire before the turn's Stop, so it pins the session too
-    /// (Go: Claude/GeminiAdapter.ParseNotification). Other providers don't report one.
+    /// (Go: ClaudeAdapter.ParseNotification). Other providers don't report one.
     public static func notificationSessionID(provider: String, body: Data) -> String {
         switch provider {
-        case "stdout", "codex", "opencode", "pi", "claw": return ""
+        case "stdout", "codex", "opencode", "pi", "claw", "agy": return ""
         default: return object(body)["session_id"]?.string ?? ""
         }
-    }
-
-    public static func parseAfterAgent(provider: String, body: Data) -> (response: String, transcriptPath: String) {
-        guard provider == "gemini" else { return ("", "") }
-        let p = object(body)
-        return (p["prompt_response"]?.string ?? "", p["transcript_path"]?.string ?? "")
     }
 
     /// Returns the last assistant message in the provider's transcript, or "".
@@ -362,7 +396,8 @@ public enum HookAdapter {
         guard !path.isEmpty, let data = FileManager.default.contents(atPath: path), !data.isEmpty else { return "" }
         switch provider {
         case .claudeCode, .claw: return claudeTranscript(data)
-        case .gemini, .opencode: return geminiTranscript(data)
+        case .agy: return agyTranscript(data)
+        case .opencode: return openCodeTranscript(data)
         case .pi: return piTranscript(data)
         case .codex, .stdout: return ""
         }
@@ -387,7 +422,24 @@ public enum HookAdapter {
         return last.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func geminiTranscript(_ data: Data) -> String {
+    /// The last text the model wrote in the current turn; an earlier turn's reply is
+    /// never returned for a turn that ended without text.
+    private static func agyTranscript(_ data: Data) -> String {
+        var last = ""
+        for line in data.split(separator: 10) {
+            guard let step = try? GoJSONValue.parse(Data(line), strict: true) else { continue }
+            switch step["type"]?.string {
+            case "USER_INPUT": last = ""
+            case "PLANNER_RESPONSE":
+                let text = (step["content"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { last = text }
+            default: continue
+            }
+        }
+        return last
+    }
+
+    private static func openCodeTranscript(_ data: Data) -> String {
         guard let document = try? GoJSONValue.parse(data, strict: true),
               let messages = document["messages"]?.array else { return "" }
         for message in messages.reversed() where ["gemini", "assistant"].contains(message["type"]?.string ?? "") {
@@ -418,13 +470,13 @@ public enum HookAdapter {
 /// session when a task's process is gone, so it keeps its history instead of
 /// getting the thread replayed as plain text.
 extension ProviderKind {
-    public var resumable: Bool { [.claudeCode, .codex, .gemini, .opencode, .pi].contains(self) }
+    public var resumable: Bool { [.claudeCode, .codex, .agy, .opencode, .pi].contains(self) }
 
     /// Whether a hook whose session_id differs from the task's pinned CLI session
-    /// is rejected (Go: strictSessionPin). Gemini's is only recorded: its hooks come
-    /// from the work dir's shared settings, and turns reported under another session
-    /// (e.g. subagents) must not leave the task stuck running.
-    public static func strictSessionPin(provider: String) -> Bool { provider != "gemini" }
+    /// is rejected (Go: strictSessionPin). agy's is only recorded: a process outside the
+    /// task can't fire its hooks (no hook token), and a conversation switched in the
+    /// terminal must not leave the task stuck running.
+    public static func strictSessionPin(provider: String) -> Bool { provider != "agy" }
 
     private static let resumeID = try! NSRegularExpression(pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
     private static let codexRolloutPrefix = try! NSRegularExpression(pattern: "^rollout-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}$")
@@ -442,7 +494,8 @@ extension ProviderKind {
     /// initialPromptArguments are appended afterwards.
     public func resumeArguments(_ arguments: [String], id: String) -> [String] {
         switch self {
-        case .claudeCode, .gemini: arguments + ["--resume", id]
+        case .claudeCode: arguments + ["--resume", id]
+        case .agy: arguments + ["--conversation", id]
         case .codex: ["resume"] + arguments + [id] // `codex resume [options] <id> -- <prompt>`
         case .opencode: arguments + ["--session", id]
         // Before the one-shot `-p <reply>`; --session reopens an existing session
@@ -477,17 +530,9 @@ extension ProviderKind {
                 if name.hasSuffix(suffix), Self.matches(Self.codexRolloutPrefix, String(name.dropLast(suffix.count))) { return true }
             }
             return false
-        case .gemini:
-            // ~/.gemini/tmp/<project hash>/chats/*.json; names carry only part of the UUID.
-            let tmp = TaskSquadPaths.userHome(environment: environment).appendingPathComponent(".gemini/tmp", isDirectory: true)
-            let needle = Data(("\"" + id + "\"").utf8)
-            for project in (try? fm.contentsOfDirectory(atPath: tmp.path)) ?? [] {
-                let chats = tmp.appendingPathComponent(project).appendingPathComponent("chats", isDirectory: true)
-                for file in (try? fm.contentsOfDirectory(atPath: chats.path)) ?? [] where file.hasSuffix(".json") {
-                    if let data = fm.contents(atPath: chats.appendingPathComponent(file).path), data.range(of: needle) != nil { return true }
-                }
-            }
-            return false
+        case .agy:
+            let store = TaskSquadPaths.userHome(environment: environment).appendingPathComponent(".gemini/antigravity-cli/conversations", isDirectory: true)
+            return fm.fileExists(atPath: store.appendingPathComponent(id + ".db").path)
         case .pi:
             // <sessions>/<encoded cwd>/<timestamp>_<id>.jsonl
             let sessions: URL

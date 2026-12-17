@@ -374,10 +374,8 @@ func providerBase(name string) string {
 	switch name {
 	case "claude-code":
 		return ".claude"
-	case "codex", "opencode":
+	case "codex", "opencode", "agy":
 		return ".agents"
-	case "gemini":
-		return ".gemini"
 	case "pi":
 		return ".pi"
 	case "claw":

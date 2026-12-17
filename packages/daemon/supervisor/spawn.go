@@ -239,7 +239,7 @@ Hooks port:   7374
 ────────────────────────────────────────────────────────
 
 Known blocking patterns (check these first):
-- Gemini rate limit: "Usage limit reached for <model>. Access resets at HH:MM"
+- Rate limit: "Usage limit reached for <model>. Access resets at HH:MM"
   followed by "● 1. Keep trying   2. Stop" → send "2" to stop gracefully.
 - Claude "❯ Result?" prompt → send "done" to complete the current turn.
 
@@ -298,6 +298,11 @@ func printModeCmd(cli, fullCmd, promptFile, logFile, daemonBinDir string) string
 			prefix = "PATH=" + shellescape.Quote(daemonBinDir) + ":$PATH "
 		}
 		return fmt.Sprintf("%s%s exec -c notify=[] --sandbox workspace-write - < %s >> %s 2>&1", prefix, fullCmd, shellescape.Quote(promptFile), shellescape.Quote(logFile))
+	}
+	if base == "agy" {
+		// agy takes the prompt as -p's value, not from stdin.
+		return fmt.Sprintf(`%s%s -p "$(cat %s)" >> %s 2>&1 < /dev/null`,
+			pathPrefix, fullCmd, shellescape.Quote(promptFile), shellescape.Quote(logFile))
 	}
 	if strings.HasPrefix(base, "claude") {
 		return fmt.Sprintf(`%scat %s | %s -p --dangerously-skip-permissions >> %s 2>&1`,

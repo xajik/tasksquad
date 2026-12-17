@@ -340,7 +340,7 @@ actor Supervisor {
         ────────────────────────────────────────────────────────
 
         Known blocking patterns (check these first):
-        - Gemini rate limit: "Usage limit reached for <model>. Access resets at HH:MM"
+        - Rate limit: "Usage limit reached for <model>. Access resets at HH:MM"
           followed by "● 1. Keep trying   2. Stop" → send "2" to stop gracefully.
         - Claude "❯ Result?" prompt → send "done" to complete the current turn.
 
@@ -377,6 +377,10 @@ actor Supervisor {
         if base == "codex" {
             let prefix = daemonBinDir.isEmpty ? "" : "PATH=" + shellQuote(daemonBinDir) + ":$PATH "
             return "\(prefix)\(fullCommand) exec -c notify=[] --sandbox workspace-write - < \(shellQuote(promptFile)) >> \(shellQuote(logFile)) 2>&1"
+        }
+        if base == "agy" {
+            // agy takes the prompt as -p's value, not from stdin.
+            return "\(pathPrefix)\(fullCommand) -p \"$(cat \(shellQuote(promptFile)))\" >> \(shellQuote(logFile)) 2>&1 < /dev/null"
         }
         if base.hasPrefix("claude") {
             return "\(pathPrefix)cat \(promptFile) | \(cli) -p --dangerously-skip-permissions >> \(logFile) 2>&1"

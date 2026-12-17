@@ -7,7 +7,7 @@
 //   - installCommand / removeCommand (install.go) manage on-disk .md files and
 //     copy them to every supported command directory:
 //     .claude/commands, .agents/commands, .agent/commands,
-//     .gemini/commands, .opencode/commands.
+//     .pi/commands, .forge/commands, .opencode/commands.
 package commands
 
 // AgentRef is the minimal interface this package needs from a running agent.

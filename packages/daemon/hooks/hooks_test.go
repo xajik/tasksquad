@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tasksquad/daemon/config"
 )
@@ -62,7 +63,7 @@ func (a *fakeAgent) StopAndPause(_ *config.Config, _, _ string) {
 func (a *fakeAgent) SetWaitingInput(_ *config.Config, _, _ string) {
 	a.setWaitingInputCalled = true
 }
-func (a *fakeAgent) EndPipeTurn(m, _ string) { a.hookMsg = m; a.endPipeTurnCalled = true }
+func (a *fakeAgent) EndPipeTurn(m, _ string)                                { a.hookMsg = m; a.endPipeTurnCalled = true }
 func (a *fakeAgent) PushIntermediateResponse(_ *config.Config, _, _ string) {}
 func (a *fakeAgent) AdvanceCloseStep(_ *config.Config)                      {}
 func (a *fakeAgent) GetLastTmuxCapture() string                             { return "" }
@@ -241,9 +242,27 @@ func TestStopHook_PiErrorCarriesMessage(t *testing.T) {
 	}
 }
 
-// Gemini's session_id is recorded for resuming but never gates its hooks.
+// agy also stops for subagents and while background work runs; neither ends the task's turn.
+func TestStopHook_AgyOnlyMainTurnEnds(t *testing.T) {
+	for body, want := range map[string]bool{
+		`{"terminationReason":"NO_TOOL_CALL","fullyIdle":true,"conversationId":"c","rootConversationId":"c"}`:  true,
+		`{"terminationReason":"NO_TOOL_CALL","fullyIdle":false,"conversationId":"c","rootConversationId":"c"}`: false,
+		`{"terminationReason":"NO_TOOL_CALL","fullyIdle":true,"conversationId":"s","rootConversationId":"c"}`:  false,
+	} {
+		a := &fakeAgent{id: "a", name: "agy", taskID: "t", mode: "running"}
+		h := NewHandler(&config.Config{}, []Agent{a}, nil, nil, "test-hook-token")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, nativeHookRequest("POST", "/hooks/stop?agent=a&task_id=t&provider=agy", strings.NewReader(body)))
+		time.Sleep(50 * time.Millisecond) // StopAndPause runs in a goroutine
+		if w.Code != http.StatusOK || a.completeCalled || a.stopAndPauseCalled != want || (a.pinnedSessionID != "") != want {
+			t.Errorf("%s: code=%d complete=%v pause=%v pinned=%q", body, w.Code, a.completeCalled, a.stopAndPauseCalled, a.pinnedSessionID)
+		}
+	}
+}
+
+// agy's conversation ID is recorded for resuming but never gates its hooks.
 func TestStrictSessionPin(t *testing.T) {
-	for provider, want := range map[string]bool{"": true, "claude-code": true, "codex": true, "opencode": true, "gemini": false} {
+	for provider, want := range map[string]bool{"": true, "claude-code": true, "codex": true, "opencode": true, "agy": false} {
 		if got := strictSessionPin(provider); got != want {
 			t.Errorf("strictSessionPin(%q) = %v, want %v", provider, got, want)
 		}

@@ -177,7 +177,7 @@ export async function remove(req: Request, env: Env, _ctx: unknown, auth: AuthCo
 // Returns all commands the daemon should sync for this agent:
 // default (global) commands + team commands with auto_install=1.
 // The daemon writes each as <name>.md into every supported tool command folder:
-//   .opencode/commands/, .gemini/commands/, .claude/commands/
+//   .opencode/commands/, .agents/commands/, .claude/commands/
 export async function userCommands(req: Request, env: Env, _ctx: unknown, auth: AuthContext): Promise<Response> {
   const url = new URL(req.url)
   const agentId = url.searchParams.get('agent_id')

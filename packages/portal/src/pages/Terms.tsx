@@ -81,7 +81,7 @@ export default function Terms() {
             <h2>7. Third-party AI tools</h2>
             <p>
               TaskSquad lets you connect third-party CLI tools (such as Claude Code, Codex,
-              Gemini, OpenCode, or others) to execute your tasks. Your use of those tools is
+              Antigravity, OpenCode, or others) to execute your tasks. Your use of those tools is
               governed by their own terms and is outside TaskSquad's control. We are not
               responsible for the output, cost, or behavior of any third-party tool you configure.
             </p>

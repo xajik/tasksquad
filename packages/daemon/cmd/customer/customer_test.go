@@ -82,7 +82,7 @@ func TestEmitRedactsNestedCredentials(t *testing.T) {
 }
 
 func TestProviderBaseMatchesProviderRepresentations(t *testing.T) {
-	for provider, expected := range map[string]string{"claude-code": ".claude", "codex": ".agents", "opencode": ".agents", "gemini": ".gemini", "pi": ".pi", "claw": ".agent", "stdout": ""} {
+	for provider, expected := range map[string]string{"claude-code": ".claude", "codex": ".agents", "opencode": ".agents", "agy": ".agents", "pi": ".pi", "claw": ".agent", "stdout": ""} {
 		if got := providerBase(provider); got != expected {
 			t.Errorf("providerBase(%q) = %q, want %q", provider, got, expected)
 		}

@@ -12,7 +12,6 @@ package main_test
 // Run with:
 //
 //	go test -v -tags integration -run TestClaudeCodeTmuxSession -timeout 20s ./...
-//	go test -v -tags integration -run TestGeminiTmuxSession -timeout 20s ./...
 //	go test -v -tags integration -run TestOpenCodeTmuxSession -timeout 20s ./...
 //
 // NOTE: the test temporarily overwrites .claude/settings.json hooks in the
@@ -48,10 +47,6 @@ const testTimeout = 90 * time.Second
 
 func TestOpenCodeTmuxSession(t *testing.T) {
 	runTmuxIntegrationTest(t, "opencode", "opencode")
-}
-
-func TestGeminiTmuxSession(t *testing.T) {
-	runTmuxIntegrationTest(t, "gemini", "gemini")
 }
 
 func TestClaudeCodeTmuxSession(t *testing.T) {
@@ -103,10 +98,7 @@ func runTmuxIntegrationTest(t *testing.T, provider, binName string) {
 
 	// ── 5. Start tmux session running CLI in interactive mode ─────────────────
 	sessionName := fmt.Sprintf("ts-test-%s-%d", provider, os.Getpid())
-	env := filterEnv(os.Environ(), "CLAUDECODE", "GEMINI")
-	if provider == "gemini" {
-		env = append(env, "GEMINI_TRUST_WORKSPACE=1")
-	}
+	env := filterEnv(os.Environ(), "CLAUDECODE")
 
 	newSessArgs := []string{
 		"new-session", "-d", "-s", sessionName,
@@ -208,7 +200,7 @@ func runTmuxIntegrationTest(t *testing.T, provider, binName string) {
 		agentResponse = ev.Message
 		t.Logf("[%s] Agent response (from stop payload): %q", provider, agentResponse)
 	} else {
-		// claude / gemini: extract from transcript file.
+		// claude: extract from transcript file.
 		if ev.TranscriptPath == "" {
 			t.Fatal("transcript_path was not provided in the hook payload")
 		}
@@ -252,10 +244,7 @@ func writeTestHooks(t *testing.T, workDir string, port int, provider string) fun
 	t.Helper()
 
 	var dotDir, settingsPath string
-	if provider == "gemini" {
-		dotDir = filepath.Join(workDir, ".gemini")
-		settingsPath = filepath.Join(dotDir, "settings.json")
-	} else if provider == "opencode" {
+	if provider == "opencode" {
 		dotDir = filepath.Join(workDir, ".opencode", "plugins")
 		settingsPath = filepath.Join(dotDir, "tasksquad.ts")
 	} else {
@@ -348,38 +337,15 @@ export const TaskSquadPlugin = async ({ client }) => {
 			json.Unmarshal(originalData, &existing) //nolint:errcheck
 		}
 
-		if provider == "gemini" {
-			stopURL := fmt.Sprintf("http://localhost:%d/hooks/stop", port)
-			notifURL := fmt.Sprintf("http://localhost:%d/hooks/notification", port)
-			existing["hooks"] = map[string]any{
-				"SessionEnd": []any{
-					map[string]any{
-						"name":    "tasksquad-stop",
-						"type":    "command",
-						"command": fmt.Sprintf(`curl -s -X POST "%s" -H "Content-Type: application/json" -d @- > /dev/null 2>&1; printf '{}'`, stopURL),
-						"timeout": 5000,
+		existing["hooks"] = map[string]any{
+			"Stop": []any{
+				map[string]any{
+					"matcher": "*",
+					"hooks": []any{
+						map[string]any{"type": "http", "url": fmt.Sprintf("http://localhost:%d/hooks/stop", port)},
 					},
 				},
-				"Notification": []any{
-					map[string]any{
-						"name":    "tasksquad-notif",
-						"type":    "command",
-						"command": fmt.Sprintf(`curl -s -X POST "%s" -H "Content-Type: application/json" -d @- > /dev/null 2>&1; printf '{}'`, notifURL),
-						"timeout": 5000,
-					},
-				},
-			}
-		} else {
-			existing["hooks"] = map[string]any{
-				"Stop": []any{
-					map[string]any{
-						"matcher": "*",
-						"hooks": []any{
-							map[string]any{"type": "http", "url": fmt.Sprintf("http://localhost:%d/hooks/stop", port)},
-						},
-					},
-				},
-			}
+			},
 		}
 
 		data, err := json.MarshalIndent(existing, "", "  ")
@@ -409,25 +375,15 @@ func startTestHooksServer(t *testing.T, port int, provider string, onStop func(s
 
 		var transcriptPath, stopReason, message string
 
-		if provider == "gemini" {
-			var p struct {
-				Reason         string `json:"reason"`
-				TranscriptPath string `json:"transcript_path"`
-			}
-			json.Unmarshal(body, &p) //nolint:errcheck
-			transcriptPath = p.TranscriptPath
-			stopReason = p.Reason
-		} else {
-			var p struct {
-				StopReason     string `json:"stop_reason"`
-				TranscriptPath string `json:"transcript_path"`
-				Message        string `json:"message"`
-			}
-			json.Unmarshal(body, &p) //nolint:errcheck
-			transcriptPath = p.TranscriptPath
-			stopReason = p.StopReason
-			message = p.Message
+		var p struct {
+			StopReason     string `json:"stop_reason"`
+			TranscriptPath string `json:"transcript_path"`
+			Message        string `json:"message"`
 		}
+		json.Unmarshal(body, &p) //nolint:errcheck
+		transcriptPath = p.TranscriptPath
+		stopReason = p.StopReason
+		message = p.Message
 
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok")) //nolint:errcheck
@@ -438,19 +394,11 @@ func startTestHooksServer(t *testing.T, port int, provider string, onStop func(s
 		body, _ := io.ReadAll(r.Body)
 		var msg string
 
-		if provider == "gemini" {
-			var p struct {
-				Message string `json:"message"`
-			}
-			json.Unmarshal(body, &p) //nolint:errcheck
-			msg = p.Message
-		} else {
-			var p struct {
-				Message string `json:"message"`
-			}
-			json.Unmarshal(body, &p) //nolint:errcheck
-			msg = p.Message
+		var p struct {
+			Message string `json:"message"`
 		}
+		json.Unmarshal(body, &p) //nolint:errcheck
+		msg = p.Message
 
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("ok")) //nolint:errcheck

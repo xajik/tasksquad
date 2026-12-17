@@ -60,7 +60,7 @@ func TestCodexUsesCumulativeTotals(t *testing.T) {
 func TestGenericScan(t *testing.T) {
 	var v any
 	json.Unmarshal([]byte(`{"messages":[{"model":"gemini-3","parts":[{"functionCall":{"name":"read_file"}}],"usageMetadata":{"promptTokenCount":50,"candidatesTokenCount":9}},{"type":"toolCall","name":"bash"}]}`), &v) //nolint:errcheck
-	r := New("gemini")
+	r := New("opencode")
 	Generic(v, r)
 	if !reflect.DeepEqual(r.Tools, map[string]int{"read_file": 1, "bash": 1}) || r.InputTokens != 50 || r.OutputTokens != 9 || r.Model != "gemini-3" {
 		t.Fatalf("got %+v", r)

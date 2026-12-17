@@ -144,8 +144,7 @@ enum CustomerCommands {
     static func providerBase(_ provider: String) -> String {
         switch provider {
         case "claude-code": ".claude"
-        case "codex", "opencode": ".agents"
-        case "gemini": ".gemini"
+        case "codex", "opencode", "agy": ".agents"
         case "pi": ".pi"
         case "claw": ".agent"
         default: ""

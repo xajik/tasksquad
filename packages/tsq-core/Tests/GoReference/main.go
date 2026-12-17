@@ -110,6 +110,9 @@ func run() error {
         if initial, ok := p.(interface{ InitialPromptArgs(string) []string }); ok {
             out["initial_prompt_args"] = initial.InitialPromptArgs(prompt)
         }
+        if trusted, ok := p.(interface{ WorkDirArgs(string) []string }); ok {
+            out["work_dir_args"] = trusted.WorkDirArgs(os.Args[4])
+        }
         return json.NewEncoder(os.Stdout).Encode(out)
     case "agents-file":
         // agents-file <workDir> <agentID>: review AGENTS.md as the daemon does at startup.

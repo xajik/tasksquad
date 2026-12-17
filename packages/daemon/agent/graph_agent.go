@@ -65,7 +65,7 @@ func graphIdentityText(task map[string]any, workDir string) string {
 	if name == "" {
 		return ""
 	}
-	for _, base := range []string{".claude", ".agents", ".agent", ".gemini", ".pi", ".forge"} {
+	for _, base := range []string{".claude", ".agents", ".agent", ".pi", ".forge"} {
 		data, err := os.ReadFile(filepath.Join(workDir, base, "agents", name+".md"))
 		if err != nil {
 			continue

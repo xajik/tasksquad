@@ -5,7 +5,8 @@ final class ProviderTests: PlatformTestCase {
     func testDetectionMatchesGoRegistryAndDefaultsToClaude() {
         let cases: [(String, String, ProviderKind)] = [
             ("claude --dangerously-skip-permissions", "", .claudeCode),
-            ("gemini --yolo", "", .gemini),
+            ("agy --dangerously-skip-permissions", "", .agy),
+            ("gemini --yolo", "", .agy) /* retired: see retiredCommand */,
             ("opencode -m opencode/minimax-m2.5-free", "", .opencode),
             ("agent --dangerously-skip-permissions", "", .claw),
             ("pi", "", .pi),
@@ -56,16 +57,19 @@ final class ProviderTests: PlatformTestCase {
     func testWorkDirHookFilesMergeWithExistingSettings() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let gemini = root.appendingPathComponent(".gemini/settings.json")
-        try FileManager.default.createDirectory(at: gemini.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(#"{"theme":"dark","hooks":{"Old":[]}}"#.utf8).write(to: gemini)
+        let agy = root.appendingPathComponent(".agents/hooks.json")
+        try FileManager.default.createDirectory(at: agy.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"lint":{"Stop":[]},"tasksquad":{"Old":[]}}"#.utf8).write(to: agy)
         for kind in ProviderKind.allCases { try kind.setup(workDir: root.path, hooksPort: 7374, agentID: "A1", taskID: "T1") }
-        let merged = try JSONSerialization.jsonObject(with: Data(contentsOf: gemini)) as? [String: Any]
-        XCTAssertEqual(merged?["theme"] as? String, "dark")
-        let hooks = merged?["hooks"] as? [String: Any]
-        XCTAssertNil(hooks?["Old"])
-        let command = ((hooks?["AfterAgent"] as? [[String: Any]])?.first?["hooks"] as? [[String: Any]])?.first?["command"] as? String
-        XCTAssertEqual(command, #"curl -sS -X POST "http://localhost:7374/hooks/stop?agent=A1&task_id=T1&provider=gemini" -H "Content-Type: application/json" -H "Authorization: Bearer $TSQ_HOOK_TOKEN" -d @- > /dev/null 2>&1; printf '{}'"#)
+        let merged = try JSONSerialization.jsonObject(with: Data(contentsOf: agy)) as? [String: [String: Any]]
+        XCTAssertNotNil(merged?["lint"])
+        let hooks = merged?["tasksquad"]
+        XCTAssertEqual(hooks.map { Set($0.keys) }, ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"])
+        XCTAssertEqual((hooks?["Stop"] as? [[String: Any]])?.first?["command"] as? String, #"[ -n "$TSQ_HOOK_TOKEN" ] && curl -sS -m 5 -X POST "http://localhost:7374/hooks/stop?agent=A1&task_id=T1&provider=agy" -H "Content-Type: application/json" -H "Authorization: Bearer $TSQ_HOOK_TOKEN" --data-binary @- > /dev/null 2>&1; printf '{}'"#)
+        XCTAssertEqual((hooks?["PreToolUse"] as? [[String: Any]])?.first?["matcher"] as? String, "ask_question")
+        try Data("{broken".utf8).write(to: agy)
+        XCTAssertThrowsError(try ProviderKind.agy.setup(workDir: root.path, hooksPort: 7374, agentID: "A1", taskID: "T1"))
+        XCTAssertEqual(try String(contentsOf: agy, encoding: .utf8), "{broken", "an unreadable hooks file must not be overwritten")
         let plugin = try String(contentsOf: root.appendingPathComponent(".opencode/plugins/tasksquad.ts"), encoding: .utf8)
         XCTAssertTrue(plugin.contains(#"fetch("http://localhost:7374" + path"#))
         XCTAssertTrue(plugin.contains(#"post("/hooks/stop?agent=A1&task_id=T1&provider=opencode", { stop_reason: "idle", message, session_id: mainSession ?? "" })"#))
@@ -82,6 +86,11 @@ final class ProviderTests: PlatformTestCase {
         XCTAssertTrue(claw.contains(#"url = "http://localhost:7374/hooks/stop?agent=A1&task_id=T3""#))
         XCTAssertFalse(claw.contains("task_id=T2"))
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(".claude").path))
+    }
+
+    func testRetiredGeminiCommandIsExplained() {
+        XCTAssertTrue(ProviderKind.retiredCommand("/opt/bin/gemini --yolo")?.contains("agy --dangerously-skip-permissions") == true)
+        for command in ["agy", "claude", ""] { XCTAssertNil(ProviderKind.retiredCommand(command), command) }
     }
 
     func testHookPayloadsAndTranscripts() throws {
@@ -104,9 +113,9 @@ final class ProviderTests: PlatformTestCase {
 
         """.utf8).write(to: jsonl)
         XCTAssertEqual(HookAdapter.extractTranscript(provider: .claudeCode, path: jsonl.path), "last é猫\nline")
-        let gemini = folder.appendingPathComponent("gemini.json")
-        try Data(#"{"messages":[{"type":"gemini","content":"old"},{"type":"gemini","content":[{"text":"a"},{"text":"b"}]},{"type":"user","content":"x"}]}"#.utf8).write(to: gemini)
-        XCTAssertEqual(HookAdapter.extractTranscript(provider: .gemini, path: gemini.path), "a\nb")
+        let openCode = folder.appendingPathComponent("opencode.json")
+        try Data(#"{"messages":[{"type":"assistant","content":"old"},{"type":"assistant","content":[{"text":"a"},{"text":"b"}]},{"type":"user","content":"x"}]}"#.utf8).write(to: openCode)
+        XCTAssertEqual(HookAdapter.extractTranscript(provider: .opencode, path: openCode.path), "a\nb")
         let pi = folder.appendingPathComponent("pi.jsonl")
         try Data("""
         {"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"pi answer"}]}}
