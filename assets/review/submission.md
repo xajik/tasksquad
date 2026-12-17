@@ -4,7 +4,7 @@
 
 ## Release decision
 
-The iOS listing for `ai.tasksquad.portal` has a 1.0 draft with automatic release after approval. The valid TestFlight build is 0.1.18 (19). No build was selected in the draft when checked. Keep 1.0 for launch and prepare a matching 1.0 (20) archive after resolving review issues. Alternatively, align the editable store version with the existing binary if shipping it unchanged. Verify the selected build in App Store Connect. Use manual release if a coordinated launch is important.
+The iOS listing for `ai.tasksquad.portal` has a 1.0 draft with automatic release after approval. The valid TestFlight build is 0.1.18 (19), while the current source project is 0.1.21 (22). No build was selected in the draft when checked. Keep 1.0 for launch and archive the reviewed source as build 23 or later after resolving review issues. Confirm the App Store Connect build train and select that archive in the draft. Use manual release if a coordinated launch is important.
 
 ## Listing worksheet
 
