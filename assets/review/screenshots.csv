@@ -1,0 +1,19 @@
+device,order,file,width,height,alpha,sha256
+iPhone 17,1,screenshots/en-US/iphone-17/01-inbox.jpg,1206,2622,no,9c64a94e0620be922d88e1bb01d386d9ae340b9facbcd28554672e92fbd6530f
+iPhone 17,2,screenshots/en-US/iphone-17/02-conversation.jpg,1206,2622,no,397ca2e8ef32bee126bceb0182f5b91396d1e4216148a902a9281162c289c265
+iPhone 17,3,screenshots/en-US/iphone-17/03-spec.jpg,1206,2622,no,3b4dc9cfc64f0619fd10868c2c803345961d7a091572c540057e8b292fdcfc38
+iPhone 17,4,screenshots/en-US/iphone-17/04-agents.jpg,1206,2622,no,d0c86f97bf494be59b849c7233dd3b6bdc52384a9bf010b813690384b9244add
+iPhone 18 Pro Max,1,screenshots/en-US/iphone-18-pro-max/01-inbox.jpg,1320,2868,no,ccf30e48d076e4b397a37cb3db9622c2bc63d533226523691ccfaf7670273381
+iPhone 18 Pro Max,2,screenshots/en-US/iphone-18-pro-max/02-conversation.jpg,1320,2868,no,57c55ff805090cd97f16586d43122f0e3716af60e85cc3c8ef53244bdd29d0c8
+iPhone 18 Pro Max,3,screenshots/en-US/iphone-18-pro-max/03-spec.jpg,1320,2868,no,b8bdad113588f471a857ea912d648d688645fa37e4e8778e7b91f0bc602c2e57
+iPhone 18 Pro Max,4,screenshots/en-US/iphone-18-pro-max/04-agents.jpg,1320,2868,no,5855e29518c29ba6377ca9c68f1b2a64965a22d009f2fb38f75d9460609caf16
+iPhone Duo · Outer,1,screenshots/en-US/iphone-duo-outer/01-inbox.jpg,1398,2034,no,ce041c9fef197a0d8ea7baa5596eb4d257fadb5b1bc838ccfc99f39f4daa69fa
+iPhone Duo · Outer,2,screenshots/en-US/iphone-duo-outer/02-conversation.jpg,1398,2034,no,2f3a897fd271354cc5f23f20675c3b2868d6da6a44a4a0f84565b0f9c784952d
+iPhone Duo · Outer,3,screenshots/en-US/iphone-duo-outer/03-spec.jpg,1398,2034,no,edb3a1d61a97b066ce7e0c387e0653575f8e99ae8cd0515cdc0ecbfc3096ef0d
+iPhone Duo · Outer,4,screenshots/en-US/iphone-duo-outer/04-agents.jpg,1398,2034,no,e5cb08a324c2bb49b862d22f16576bd95740a95d3956d7681241f4558f6284fc
+iPhone Duo · Inner,1,screenshots/en-US/iphone-duo-inner/01-conversation.jpg,2853,2007,no,a485ec71833720ab2685e2602d912075693af63eb1409786d2f72b220d393ced
+iPhone Duo · Inner,2,screenshots/en-US/iphone-duo-inner/02-spec.jpg,2853,2007,no,79717251eb1c4a73aad96c47c40f9b34f40d9817592e289f530ceb717ec6047d
+iPhone Duo · Inner,3,screenshots/en-US/iphone-duo-inner/03-agents.jpg,2853,2007,no,daf4d86c2566009b5441fd8253dc7e5ecb79e08510da92e87ddb59e1c92f0f33
+iPad Pro · 13-inch,1,screenshots/en-US/ipad-pro-13/01-conversation.jpg,2064,2752,no,89eb687472aa2aca771e8caf01b114bf34bc365612659c13b5b814e6005477a9
+iPad Pro · 13-inch,2,screenshots/en-US/ipad-pro-13/02-spec.jpg,2064,2752,no,d70ff679197a53ce9b8df8c0a0a0b803385b823116f4d0285e66bf4291c00406
+iPad Pro · 13-inch,3,screenshots/en-US/ipad-pro-13/03-agents.jpg,2064,2752,no,9c2fb0f2b9eb3270c85b11f7ad752cadf3817f813eb96c0741b7a97f7e6ee034

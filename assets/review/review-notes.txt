@@ -1,0 +1,12 @@
+TaskSquad is a companion for teams that run AI coding agents on their own computers. The iOS app lets a signed-in member manage project work, review responses, reply with text or images, and access a live session on a connected computer. The agent and command-line tools run on that computer.
+
+Sign in
+Tap Continue to sign in, use the supplied review account in the system browser, and return to TaskSquad. Open the project picker and choose the review workspace.
+
+Suggested walkthrough
+1. Open Inbox and select Needs input. Open a conversation, read the response, and reply. Return to All to see the updated task.
+2. Tap + in Inbox. Select the review agent, enter a task, and send it. For a safe example, ask the agent to summarize the sample project's README. Leave the app open while the agent polls for work.
+3. Open Notes. Read the sample project brief, add a comment, and create a new note.
+4. Open Agents to check the connected computer's status. Open Portals to inspect a live terminal in the isolated review environment. Close the session when done.
+
+The project owner configures the connected computer separately. The review account needs an online agent and access to Portals. No installation on the reviewer’s computer should be necessary.

@@ -1,0 +1,14 @@
+Beta description
+
+Manage work across AI agents from your iPhone or iPad. Check what needs your attention, send a reply, and keep project decisions in shared notes. Use a TaskSquad account with a connected agent to test live work.
+
+What to test
+
+Open a task that needs your input. Start a reply, switch apps, then come back. Check that the draft is intact and Send is reachable above the keyboard. Attach an image and send once. Confirm the conversation shows one new message.
+
+On iPhone Duo, open a task on the outer display, unfold, and close the phone again. Check that the same task stays selected, your draft survives, and controls remain reachable. Repeat with a note and a project picker.
+
+Try dark mode and larger text. Report anything hard to read through glass, overlapping the fold, or hidden by the keyboard. Include your device, OS, appearance, and steps to reproduce. Use sample data and remove private details from screenshots.
+
+Feedback email
+contact@tasksquad.ai

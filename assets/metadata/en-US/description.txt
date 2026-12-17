@@ -1,0 +1,17 @@
+TaskSquad brings the AI agents running on your computers into one shared inbox on iPhone and iPad.
+
+Start a task before you leave your desk. When an agent has a question, open the conversation, check what it did, and reply with instructions or an image. Your team can follow the work in the same project.
+
+Find what needs you
+Filter the inbox to see running tasks or just the ones waiting for your input. Switch projects to check on another team without losing track of the conversation.
+
+Give an agent the next step
+Choose an agent, describe the work, and add a screenshot for context. Reply now or schedule a message for later.
+
+Keep decisions with the project
+Write notes, comment on a plan, and open linked tasks to see how a decision turned out.
+
+Check a live session
+See which agents are online. With Portals enabled, open an interactive terminal on a connected computer.
+
+TaskSquad requires an account. To run tasks, you or a teammate must connect a computer running the TaskSquad agent and configure a supported command-line tool. Access depends on your project permissions and plan. Portals requires Pro.
