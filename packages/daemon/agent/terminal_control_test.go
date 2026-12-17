@@ -270,6 +270,27 @@ func TestLatePausedReplyCannotChangeReplacementSession(t *testing.T) {
 	}
 }
 
+// Whoever sees ModeLearning must also see its steps: a Stop hook that found none closed the session early.
+func TestStartLearningSetsModeAndStepsTogether(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		s := &AgentState{mode: ModeWaitingInput}
+		go s.StartLearning([]string{"/one", "/two"}) //nolint:errcheck
+		for s.ModeValue() != ModeLearning {
+			time.Sleep(time.Microsecond)
+		}
+		if pending, _ := s.CloseSteps(); len(pending) != 2 {
+			t.Fatalf("steps %v", pending)
+		}
+	}
+	s := &AgentState{mode: ModeRunning}
+	if s.StartLearning([]string{"/one"}) == nil {
+		t.Fatal("entered the close sequence while running")
+	}
+	if pending, _ := s.CloseSteps(); s.ModeValue() != ModeRunning || len(pending) != 0 {
+		t.Fatal("rejected transition changed the state")
+	}
+}
+
 // A graph result keeps the session open on the server and returns end-of-session steps: the daemon must
 // advertise support, enter the close sequence with exactly those steps, and not close the session itself.
 func TestGraphResultRunsCloseStepsBeforeClosing(t *testing.T) {

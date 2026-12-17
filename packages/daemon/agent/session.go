@@ -448,20 +448,18 @@ func (a *Agent) SetWaitingInput(cfg *config.Config, message string, transcriptPa
 // tmux session; the next step starts only after the Stop hook fires (CLI finished
 // the previous step). When all steps are done, Complete is called.
 func (a *Agent) startCloseSequence(cfg *config.Config, steps []string) {
-	if err := a.st.Transition(EventLearnStart); err != nil {
-		logger.Warn(fmt.Sprintf("[%s] startCloseSequence: unexpected transition error: %v", a.Config.Name, err))
-		return
-	}
-
 	// A close step that names a built-in default skill must never hit "Unknown command"
 	// (the session would wait forever in wrapping_up), so install any that is missing.
 	if installed := skills.EnsureStepSkills(a.Config.WorkDir, steps); len(installed) > 0 {
 		logger.Info(fmt.Sprintf("[%s] Installed missing close-step skills: %s", a.Config.Name, strings.Join(installed, ", ")))
 	}
 
+	if err := a.st.StartLearning(steps); err != nil {
+		logger.Warn(fmt.Sprintf("[%s] startCloseSequence: unexpected transition error: %v", a.Config.Name, err))
+		return
+	}
+
 	a.st.mu.Lock()
-	a.st.pendingSteps = append([]string{}, steps...)
-	a.st.executedSteps = nil
 	sess := a.st.tmuxSession
 	taskID := a.st.taskID
 	a.st.mu.Unlock()
