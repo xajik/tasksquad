@@ -22,6 +22,14 @@ public struct MacAppUpdater: SoftwareUpdater {
         currentVersion = version; self.version = parsed; self.bundle = bundle; self.feed = feed
     }
 
+    /// The release version of the app containing this executable. `Bundle.main`
+    /// finds no app when `tsq` is started through its ~/.local/bin link.
+    public static func bundledVersion(executable: URL? = Bundle.main.executableURL) -> String? {
+        guard let contents = executable?.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent(),
+              contents.lastPathComponent == "Contents" else { return nil }
+        return info(contents.deletingLastPathComponent())["TSQVersion"] as? String
+    }
+
     public func check(includePreviews: Bool) async throws -> AvailableUpdate? {
         let file = try await download(feed)
         defer { try? FileManager.default.removeItem(at: file) }

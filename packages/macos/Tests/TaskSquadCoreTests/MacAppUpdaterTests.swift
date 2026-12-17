@@ -86,6 +86,15 @@ final class MacAppUpdaterTests: PlatformTestCase {
         XCTAssertEqual(installedVersion(updater), "1.0.0")
     }
 
+    func testVersionIsFoundThroughACommandLineLink() async throws {
+        let executable = try await app("App.app", id: "x", version: "1.2.3").appendingPathComponent("Contents/MacOS/TaskSquad")
+        let link = root.appendingPathComponent("tsq")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: executable)
+        XCTAssertEqual(MacAppUpdater.bundledVersion(executable: link), "1.2.3")
+        XCTAssertEqual(MacAppUpdater(version: "1.2.3", executable: link)?.bundle.lastPathComponent, "App.app")
+        XCTAssertNil(MacAppUpdater.bundledVersion(executable: URL(fileURLWithPath: "/usr/bin/true")))
+    }
+
     func testOnlyReleasedAppBundlesCanUpdate() async throws {
         let executable = try await app("Dev.app", id: "x", version: "1.0.0").appendingPathComponent("Contents/MacOS/TaskSquad")
         XCTAssertNil(MacAppUpdater(version: "dev", executable: executable))

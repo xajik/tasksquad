@@ -9,7 +9,7 @@ Platform.install(MacPlatform())
 TaskSquadPaths.prepareEnvironment()
 let arguments = Array(CommandLine.arguments.dropFirst())
 // Inside TaskSquad.app the bundle's Info.plist carries the release version.
-let version = Bundle.main.object(forInfoDictionaryKey: "TSQVersion") as? String ?? TSQBuild.version
+let version = MacAppUpdater.bundledVersion() ?? TSQBuild.version
 let context = CLIContext(version: version)
 if TSQCommandLine.handles(arguments) {
     exit(await TSQCommandLine.run(arguments, context: context))
