@@ -42,14 +42,14 @@ struct MobileReplyComposer: View {
                         Label("Reply…", systemImage: "arrowshape.turn.up.left").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                     }.accessibilityIdentifier("reply-task")
                     if !(values["body"]?.string ?? "").isEmpty || !files.isEmpty {
-                        Text("Draft saved").font(.caption).foregroundStyle(MobileTheme.mutedForeground)
+                        Text("Draft saved").font(.footnote).foregroundStyle(MobileTheme.mutedForeground)
                     }
                 }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         // The reply bar floats over the conversation as Liquid Glass.
-        .tsqGlass(radius: 26)
+        .tsqGlass(interactive: !expanded, radius: 26)
         .padding(.horizontal, 8).padding(.bottom, 4)
         .frame(maxWidth: 720).frame(maxWidth: .infinity)
         .fixedSize(horizontal: false, vertical: true)
@@ -63,10 +63,17 @@ struct MobileReplyComposer: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Message").font(.subheadline.weight(.medium))
-                Text("Required").font(.caption).foregroundStyle(MobileTheme.mutedForeground)
+                Text("Required").font(.footnote).foregroundStyle(MobileTheme.mutedForeground)
             }
             TextEditor(text: Binding(get: { values["body"]?.string ?? "" }, set: { values["body"] = .string($0) }))
                 .font(.body).focused($focused).frame(height: min(writingHeight, 160)).scrollContentBackground(.hidden)
+                .padding(.horizontal, 6)
+                .background(.background, in: RoundedRectangle(cornerRadius: 12))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(focused ? TSQTheme.brand : TSQTheme.border, lineWidth: focused ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
                 .accessibilityLabel("Message").accessibilityIdentifier("field-body")
             if let error {
                 Text(error).font(.footnote).foregroundStyle(MobileTheme.destructive).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("editor-error")
@@ -87,7 +94,7 @@ struct MobileReplyComposer: View {
                 Button { Task { await submit() } } label: {
                     HStack(spacing: 6) { if submitting { ProgressView().tint(.white) }; Text(submitting ? "Sending…" : "Send") }
                 }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.borderedProminent).controlSize(.large)
                     .disabled(submitting || model.busy || unavailableImages || loadingImages).accessibilityIdentifier("editor-submit")
             }.font(.subheadline)
         }.disabled(submitting)
