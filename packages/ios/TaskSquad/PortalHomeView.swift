@@ -148,9 +148,12 @@ struct PortalHomeView: View {
 
     private var splitLayout: some View {
         GeometryReader { geometry in
-            splitView(overlaysSidebar: geometry.size.width < 1000)
+            // A 13-inch iPad in portrait still presents an overlay. Dismiss it
+            // after selection so the first tap on a record opens the detail.
+            let wide = geometry.size.width >= 1100
+            splitView(overlaysSidebar: !wide)
                 // Wide enough for all three columns: show the sidebar from the start.
-                .onChange(of: geometry.size.width >= 1000, initial: true) { _, wide in
+                .onChange(of: wide, initial: true) { _, wide in
                     columns = wide ? .all : .doubleColumn
                 }
         }
