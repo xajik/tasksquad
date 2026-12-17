@@ -94,7 +94,7 @@ struct MobileReplyComposer: View {
                 Button { Task { await submit() } } label: {
                     HStack(spacing: 6) { if submitting { ProgressView().tint(.white) }; Text(submitting ? "Sending…" : "Send") }
                 }
-                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .buttonStyle(.borderedProminent).tint(MobileTheme.primary).controlSize(.large)
                     .disabled(submitting || model.busy || unavailableImages || loadingImages).accessibilityIdentifier("editor-submit")
             }.font(.subheadline)
         }.disabled(submitting)

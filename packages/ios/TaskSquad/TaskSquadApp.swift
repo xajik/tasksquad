@@ -35,7 +35,7 @@ struct TaskSquadApp: App {
                 }
             }
             .modifier(MobileFixtureTypeSize())
-            .tint(MobileTheme.tint)
+            .tint(MobileTheme.brand)
             .preferredColorScheme(colorScheme)
             .task { auth.restore() }
         }
