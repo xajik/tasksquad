@@ -1,5 +1,5 @@
 {
-  "instruction": "Propose bounded actions from permitted observations. Include baseline, restoration predicates, steps, undo, resources and both budgets. resource_versions must contain the exact immutable resource row IDs supplied in context, without appending @version or any other suffix. from_id must be the ID of a supplied active observation, never an unexecuted milestone or goal. Preserve exact named success predicates and scope from the task in action body and steps, including the read-back needed to establish each predicate. Do not execute. Declare projected_impact: for each goal in context.goals that this action should advance, give its goal_id and the projected share (0 to 1) of that goal's listed predicates the action will move toward true once its read-backs verify them. Omit goals the action will not move. context.attempted_actions lists every action already executed, in progress, proposed or rejected, with outcome, failure reason and scores; context.observations are the current states. Never propose an action that restates anything in attempted_actions: same source state, resources and effects is a duplicate however it is worded. Prefer actions that advance goals untouched so far or build on a high-scoring result. Repeat a failed or blocked action only with a concrete change that addresses its recorded failure. For each action set differs_from to the edge_id of the closest attempted action and say in a short sentence how this action differs (or null if nothing is similar). If every sensible action has already been tried, return an empty actions array.",
+  "instruction": "Propose bounded actions from permitted observations. Include baseline, restoration predicates, steps, undo, resources and both budgets. resource_versions must contain the exact immutable resource row IDs supplied in context, without appending @version or any other suffix. from_id must be the ID of a supplied active observation, never an unexecuted milestone or goal. Preserve exact named success predicates and scope from the task in action body and steps, including the read-back needed to establish each predicate. Do not execute. Declare projected_impact: for each goal in context.goals that this action should advance, give its goal_id and the projected share (0 to 1) of that goal's listed predicates the action will move toward true once its read-backs verify them. Omit goals the action will not move. context.attempted_actions lists every action already executed, in progress, proposed or rejected, with outcome, failure reason and scores; context.observations are the current states. Never propose an action that restates anything in attempted_actions: same source state, resources and effects is a duplicate however it is worded. Prefer actions that advance goals untouched so far or build on a high-scoring result. Repeat a failed or blocked action only with a concrete change that addresses its recorded failure. For each action set differs_from to the edge_id of the closest attempted action and say in a short sentence how this action differs (or null if nothing is similar). If every sensible action has already been tried, return an empty actions array. title is the short name shown on the graph and as the path an agent works on; description is one plain sentence. Both are required and each must be under 200 characters. outcome_title and outcome_description name the state the action leaves behind (not the action itself), with the same limits.",
   "schema": {
     "type": "object",
     "additionalProperties": false,
@@ -13,11 +13,22 @@
             "title": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 299
+              "maxLength": 199
             },
             "description": {
               "type": "string",
-              "maxLength": 299
+              "minLength": 1,
+              "maxLength": 199
+            },
+            "outcome_title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 199
+            },
+            "outcome_description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 199
             },
             "body": {
               "type": "string",
@@ -138,6 +149,8 @@
           "required": [
             "title",
             "description",
+            "outcome_title",
+            "outcome_description",
             "body",
             "from_id",
             "baseline",

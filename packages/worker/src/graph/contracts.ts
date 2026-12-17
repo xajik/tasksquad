@@ -204,6 +204,27 @@ export function checkApprovalRequest(value: unknown): void {
   }
 }
 
+/** Node and edge titles and descriptions are previews and path names: under 200 code points each. */
+export const LABEL_MAX = 199
+
+/** A required node/edge label: NFC, trimmed, 1..LABEL_MAX code points. Throws rather than truncating, so an
+ * agent reply that breaks the rule goes back through repair instead of being silently cut. */
+export function label(value: unknown, field: string): string {
+  const text = typeof value === 'string' ? value.normalize('NFC').trim() : ''
+  const length = [...text].length
+  if (!length || length > LABEL_MAX) throw new Error(`Invalid ${field}: required, under ${LABEL_MAX + 1} characters`)
+  return text
+}
+
+/** A label the system derives from longer text: its first line, cut to LABEL_MAX code points with an ellipsis. */
+export function summarize(value: unknown, fallback = '—'): string {
+  const text = String(value ?? '').normalize('NFC').trim()
+  const line = text.split(/\r?\n/).find((l) => l.trim())?.trim() ?? ''
+  const chars = [...line]
+  if (!chars.length) return fallback
+  return chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('').trimEnd()}…` : line
+}
+
 export async function hash(value: string): Promise<string> {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('')

@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { checkApprovalRequest, parseResult, verifyGoal, policy } from './contracts.js'
+import { checkApprovalRequest, label, LABEL_MAX, parseResult, policy, summarize, verifyGoal } from './contracts.js'
 
 describe('graph response contracts', () => {
   const valid = {
-    subgoals: [{ title: 'Cafe\u0301', description: '', body: 'observe', necessity_confidence: 0.7 }]
+    subgoals: [{ title: 'Cafe\u0301', description: 'Short description.', body: 'observe', necessity_confidence: 0.7 }]
   }
   it('accepts a whole JSON response or one fence, normalizing NFC', () => {
     const parsed = parseResult('decompose', `\`\`\`json\n${JSON.stringify(valid)}\n\`\`\``)
@@ -24,6 +24,19 @@ describe('graph response contracts', () => {
         JSON.stringify({ subgoals: [{ ...valid.subgoals[0], description: '😀'.repeat(300) }] })
       )
     ).toThrow()
+  })
+  it('requires node and edge labels under 200 characters', () => {
+    const sub = (over: Record<string, unknown>) => JSON.stringify({ subgoals: [{ ...valid.subgoals[0], ...over }] })
+    expect(() => parseResult('decompose', sub({ description: '' }))).toThrow(/description: content length/)
+    expect(() => parseResult('decompose', sub({ title: 'x'.repeat(200) }))).toThrow(/title: content length/)
+    expect(() => parseResult('decompose', sub({ description: 'x'.repeat(200) }))).toThrow()
+    expect(() => parseResult('decompose', sub({ description: '😀'.repeat(199) }))).not.toThrow()
+    expect(label('  ok  ', 'title')).toBe('ok')
+    expect(() => label('   ', 'title')).toThrow(/Invalid title/)
+    expect(() => label('x'.repeat(LABEL_MAX + 1), 'title')).toThrow()
+    expect(summarize('\n First line\nsecond')).toBe('First line')
+    expect([...summarize('😀'.repeat(300))]).toHaveLength(LABEL_MAX)
+    expect(summarize('', 'fallback')).toBe('fallback')
   })
   it('requires explicit null for unknown grading scores', () => {
     expect(

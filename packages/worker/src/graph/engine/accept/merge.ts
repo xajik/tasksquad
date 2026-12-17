@@ -1,4 +1,4 @@
-import { id, json, nodeStatements, sql, type Data } from '../../store.js'
+import { edgeStatement, id, json, nodeStatements, sql, type Data } from '../../store.js'
 import { fingerprint, findDuplicate, similarMilestone } from '../../dedup.js'
 import { executionResources, planContext } from '../shared.js'
 
@@ -108,26 +108,32 @@ export async function acceptMerge(x: AcceptCtx): Promise<void> {
     if (!match) throw new Error('Equivalent state outside graph')
     target = match.id
   } else {
-    const n = nodeStatements(db, g, 'outcome', action, r.id)
+    // The node is the state the action leaves behind, labelled separately from the action (edge) itself.
+    // Proposals stored before outcome labels existed fall back to the action's own wording.
+    const n = nodeStatements(
+      db,
+      g,
+      'outcome',
+      {
+        ...action,
+        title: action.outcome_title ?? action.title,
+        description: action.outcome_description ?? action.description
+      },
+      r.id
+    )
     target = n.id
     ops.push(...n.statements)
   }
   const edge = id()
   ops.push(
-    sql(
-      db,
-      'INSERT INTO graph_edges(id,graph_id,from_id,to_id,title,description,body,source_result_id,created_at,expected_score) VALUES(?,?,?,?,?,?,?,?,?,?)',
-      edge,
-      g.id,
-      action.from_id,
-      target,
-      action.title,
-      action.description,
-      action.body,
-      r.id,
-      Date.now(),
-      action.expected_quality
-    ),
+    edgeStatement(db, g, {
+      id: edge,
+      from: String(action.from_id),
+      to: target,
+      content: action,
+      source: r.id,
+      expected: action.expected_quality
+    }),
     sql(
       db,
       'INSERT INTO graph_plans(edge_id,baseline,predicates,steps,undo_steps,cost,recovery_cost,resource_versions,effects,fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?)',

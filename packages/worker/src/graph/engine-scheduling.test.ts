@@ -28,7 +28,7 @@ describe('graph scheduling and maintenance', () => {
       JSON.stringify({
         outcome: 'complete',
         title: 'Done',
-        description: '',
+        description: 'Short description.',
         body: '',
         evidence: [],
         actual_cost: 0
@@ -312,7 +312,7 @@ describe('graph scheduling and maintenance', () => {
       db,
       g,
       'outcome',
-      { title: 'Late target', description: '', body: 'x' },
+      { title: 'Late target', description: 'Short description.', body: 'x' },
       null
     )
     const edge = crypto.randomUUID()

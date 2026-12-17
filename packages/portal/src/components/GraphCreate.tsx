@@ -207,12 +207,16 @@ export function CreateGraph({
             }
           </LabelText>
           {key === 'title' || key === 'description' ? (
-            <Input
-              required={key === 'title'}
-              maxLength={key === 'title' ? 299 : 299}
-              value={form[key]}
-              onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-            />
+            <>
+              {/* Title and description label the goal node and name agent paths: required, under 200 characters. */}
+              <Input
+                required
+                maxLength={199}
+                value={form[key]}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+              />
+              <span className="text-xs text-muted-foreground">{199 - [...form[key]].length} characters left</span>
+            </>
           ) : (
             <Textarea
               required

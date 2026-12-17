@@ -35,7 +35,7 @@ describe('graph inbox, review and access', () => {
       JSON.stringify({
         outcome: 'blocked',
         title: 'Need input',
-        description: '',
+        description: 'Short description.',
         body: 'Please provide the fixture value',
         evidence: [],
         actual_cost: 0,
@@ -66,7 +66,7 @@ describe('graph inbox, review and access', () => {
       JSON.stringify({
         outcome: 'blocked',
         title: 'Need input',
-        description: '',
+        description: 'Short description.',
         body: 'Please provide the fixture value',
         evidence: [],
         actual_cost: 0,
@@ -185,7 +185,7 @@ describe('graph inbox, review and access', () => {
       JSON.stringify({
         outcome: 'complete',
         title: 'Repaired',
-        description: '',
+        description: 'Short description.',
         body: '',
         evidence: [],
         actual_cost: 0
@@ -218,7 +218,7 @@ describe('graph inbox, review and access', () => {
       JSON.stringify({
         outcome: 'blocked',
         title: 'Approval',
-        description: '',
+        description: 'Short description.',
         body: '',
         evidence: [],
         actual_cost: 0
@@ -285,7 +285,9 @@ describe('graph inbox, review and access', () => {
     await tick(env(), g.id)
     const result = { actions: [{
       title: 'Measure source',
-      description: '',
+      description: 'Short description.',
+      outcome_title: 'Source measured',
+      outcome_description: 'State after the action.',
       body: 'Read the state',
       from_id: invalid === 'source' ? 'unknown-source' : source!.id,
       baseline: 'cfg-v1',
@@ -343,7 +345,7 @@ describe('graph inbox, review and access', () => {
 
   it('repairs a YOLO approval request and auto-accepts a factual blocker without prompting the owner', async () => {
     const { g, agent, assignmentId, user } = await preparedExecution('yolo')
-    const blocked = { outcome: 'blocked', title: 'Resource unavailable', description: '', body: '', evidence: [], actual_cost: 0 }
+    const blocked = { outcome: 'blocked', title: 'Resource unavailable', description: 'Short description.', body: '', evidence: [], actual_cost: 0 }
     const { attempt } = await deliver(g.id, agent, JSON.stringify({
       ...blocked, needs_input: { title: 'Approve access?', fields: [] }
     }))
@@ -446,7 +448,7 @@ describe('graph inbox, review and access', () => {
 
   it('abandons a blocked continuation chain and releases the queue, reservations and node', async () => {
     const { g } = await fixture(false)
-    const node = nodeStatements(db, g, 'milestone', { title: 'Path', description: '', body: '' }, null)
+    const node = nodeStatements(db, g, 'milestone', { title: 'Path', description: 'Short description.', body: '' }, null)
     await db.batch(node.statements)
     const original = await assignment(db, g, 'execute', { plan: {} }, { node: node.id })
     const continuation = await assignment(db, g, 'continue', { original_role: 'execute' }, { parent: original.id })
@@ -474,7 +476,7 @@ describe('graph inbox, review and access', () => {
 
   it('abandoning a blocked undo also cancels the restoring execution it was recovering', async () => {
     const { g } = await fixture(false)
-    const node = nodeStatements(db, g, 'milestone', { title: 'Path', description: '', body: '' }, null)
+    const node = nodeStatements(db, g, 'milestone', { title: 'Path', description: 'Short description.', body: '' }, null)
     await db.batch(node.statements)
     const original = await assignment(db, g, 'execute', { plan: {} }, { node: node.id })
     const undo = await assignment(db, g, 'undo', { plan: {} }, { parent: original.id })
@@ -537,7 +539,7 @@ describe('graph inbox, review and access', () => {
       JSON.stringify({
         outcome: 'blocked',
         title: 'Need approval',
-        description: '',
+        description: 'Short description.',
         body: '',
         evidence: [],
         actual_cost: 0
@@ -699,7 +701,7 @@ describe('graph inbox, review and access', () => {
     const { g } = await fixture()
     await resource(db, g.id, {
       title: 'Current source',
-      description: '',
+      description: 'Short description.',
       body: 'Measured text',
       visibility: 'execution'
     })
@@ -742,7 +744,7 @@ describe('graph inbox, review and access', () => {
       JSON.stringify({
         outcome: 'complete',
         title: 'Needs access',
-        description: '',
+        description: 'Short description.',
         body: 'Missing test access',
         evidence: [],
         actual_cost: 0

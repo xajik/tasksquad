@@ -18,6 +18,8 @@ Open **Settings → Budgets, retries and maintenance** to change these defaults.
 | Maintenance interval | 60 min | Frequency of goal review, task review and cleanup. |
 | Evidence freshness | 24 h | Maximum lifetime from observation to expiry. |
 
+Node and edge titles and descriptions must each be under 200 characters. Graph sends a reply that breaks this rule back to the agent to repair.
+
 The default is one **Execution slot** and a **Necessity threshold** of 0.5 for new milestones.
 
 [Back to Graph](/docs/graph)

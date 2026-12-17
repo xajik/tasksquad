@@ -1,4 +1,5 @@
 import { type Graph, type Data, id, sql, rows, graph, configuration, create } from './store.js'
+import { summarize } from './contracts.js'
 
 // Clone a closed graph: always the goal, start state, policy and success rule (fresh start);
 // optionally the node/edge structure with plans, resources and tags (no results, evidence or history).
@@ -75,8 +76,9 @@ export async function clone(
         map.get(n.id as string),
         g.id,
         n.kind,
-        n.title,
-        n.description,
+        // Copied rows may predate the label rule; derive valid labels rather than refuse the clone.
+        summarize(n.title, 'Untitled'),
+        summarize(n.description || n.body, summarize(n.title, 'Untitled')),
         n.body,
         n.parent_id ? (map.get(n.parent_id as string) ?? null) : null,
         n.source_result_id,
@@ -105,8 +107,8 @@ export async function clone(
         g.id,
         from,
         to,
-        e.title,
-        e.description,
+        summarize(e.title, 'Untitled action'),
+        summarize(e.description || e.body, summarize(e.title, 'Untitled action')),
         e.body,
         e.source_result_id,
         now,

@@ -11,11 +11,11 @@ afterAll(teardownGraphHarness)
 describe('graph clone', () => {
   it('keeps resource version chains so only the newest version is current', async () => {
     const { g, user, team } = await fixture()
-    await resource(db, g.id, { title: 'Doc', description: '', body: 'v1', visibility: 'execution' })
+    await resource(db, g.id, { title: 'Doc', description: 'Short description.', body: 'v1', visibility: 'execution' })
     const [first] = await rows<{ id: string }>(db, "SELECT id FROM graph_resources WHERE graph_id=? AND title='Doc'", g.id)
     await resource(db, g.id, {
       title: 'Doc',
-      description: '',
+      description: 'Short description.',
       body: 'v2',
       visibility: 'execution',
       supersedes_id: first.id
@@ -38,7 +38,7 @@ describe('graph create', () => {
     const f = await fixture()
     const made = await create(db, f.team, f.user, {
       title: 'Goal',
-      description: '',
+      description: 'Short description.',
       body: 'Target',
       start_state: 'Baseline',
       rule: { op: 'AND', predicates: ['café'], scope: 'café' },

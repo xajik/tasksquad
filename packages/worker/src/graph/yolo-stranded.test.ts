@@ -68,7 +68,7 @@ describe('yolo acceptance', () => {
     JSON.stringify({
       outcome: 'complete',
       title: 'Measured',
-      description: '',
+      description: 'Short description.',
       body: 'Observation',
       evidence: [{ id: crypto.randomUUID(), predicate: 'verified', value: 'true', scope: 'test', observed_at: observed, expires_at: expires, resource_id: ref }],
       actual_cost: 0

@@ -39,7 +39,7 @@ describe('approval requests', () => {
     expect(extractApprovalRequest(null)).toBeNull()
   })
   it('is accepted by the execute contract only with a blocked outcome', () => {
-    const blocked = `outcome: blocked\ntitle: "Needs approval"\ndescription: ""\nbody: "x"\nevidence: []\nactual_cost: 0\n${request}`
+    const blocked = `outcome: blocked\ntitle: "Needs approval"\ndescription: "Waiting for the owner."\nbody: "x"\nevidence: []\nactual_cost: 0\n${request}`
     expect(parseResult('execute', blocked).needs_input).toBeTruthy()
     expect(() => parseResult('execute', blocked.replace('outcome: blocked', 'outcome: complete'))).toThrow()
   })

@@ -4,7 +4,7 @@ import { Miniflare } from 'miniflare'
 import { buildSync } from 'esbuild'
 import { readdirSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { create, graph, sql, rows, commit, assignment, nodeStatements } from './store.js'
+import { create, graph, sql, rows, commit, assignment, nodeStatements, edgeStatement } from './store.js'
 import type { Policy } from './contracts.js'
 import { resource } from './mutations.js'
 import { run, tick, intake, bindStatement } from './engine.js'
@@ -47,7 +47,7 @@ export async function fixture(review: Policy['review'] = true, execution = false
     ).run()
   const g = await create(db, team, user, {
     title: 'Goal',
-    description: '',
+    description: 'Short description.',
     body: 'Private target',
     start_state: 'Baseline',
     rule: { op: 'AND', predicates: ['verified'], scope: 'test' },
@@ -82,7 +82,7 @@ export async function deliver(graphId: string, agent: string, raw: string, befor
 
 export async function preparedExecution(review: Policy['review'] = false) {
   const f = await fixture(review, true)
-  await resource(db, f.g.id, { title: 'Source', description: '', body: 'Baseline', visibility: 'execution' })
+  await resource(db, f.g.id, { title: 'Source', description: 'Short description.', body: 'Baseline', visibility: 'execution' })
   const g = await graph(db, f.g.id)
   const source = (
     await rows<{ id: string }>(db, "SELECT id FROM graph_nodes WHERE graph_id=? AND kind='observed'", g.id)
@@ -92,13 +92,13 @@ export async function preparedExecution(review: Policy['review'] = false) {
     db,
     g,
     'outcome',
-    { title: 'Target', description: '', body: 'Candidate' },
+    { title: 'Target', description: 'State after the bounded change.', body: 'Candidate' },
     null
   )
   const edge = crypto.randomUUID()
   const plan = {
     title: 'Action',
-    description: '',
+    description: 'Apply one bounded change.',
     body: 'Bounded change',
     from_id: source,
     expected_quality: 0.7,
@@ -114,19 +114,7 @@ export async function preparedExecution(review: Policy['review'] = false) {
   const a = await assignment(db, g, 'execute', { plan, target_node: target.id }, { node: target.id, edge })
   await commit(db, g, 'seed_reviewed_plan', null, {}, [
     ...target.statements,
-    sql(
-      db,
-      'INSERT INTO graph_edges(id,graph_id,from_id,to_id,title,description,body,source_result_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
-      edge,
-      g.id,
-      source,
-      target.id,
-      'Action',
-      '',
-      '',
-      'fixture',
-      Date.now()
-    ),
+    edgeStatement(db, g, { id: edge, from: source, to: target.id, content: plan, source: 'fixture' }),
     ...a.statements
   ])
   await sql(

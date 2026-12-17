@@ -57,7 +57,7 @@ export async function dispatch(env: GraphEnv, g: Graph): Promise<void> {
         g.team_id,
         agent,
         g.owner_id,
-        `[Graph ${g.id.slice(-8)}] ${a.role}`,
+        await taskSubject(db, g, a),
         now
       ),
       sql(
@@ -139,5 +139,53 @@ export async function sessionFraming(db: D1Database, g: Graph, a: Assignment, ag
     first && !isReview(a.role)
       ? `First, before anything else: this is your first step on this graph, so run ${PREPARE_SKILL} (it creates or amends AGENTS.md in the repository root), then continue below.\n\n`
       : ''
-  return before + a.template
+  return before + `Path: ${clip((await pathTitles(db, g, a)).join(' › '), 600)}\n\n` + a.template
+}
+
+const clip = (text: string, max: number) => {
+  const chars = [...text]
+  return chars.length > max ? `${chars.slice(0, max - 1).join('').trimEnd()}…` : text
+}
+
+/** Titles from the goal down to what the assignment works on: goal › milestones › node, then the action
+ * (edge) when there is one. An action's chain starts at the node its plan was made for, so an execute step
+ * reads "Goal › Milestone › Action" rather than ending at its unparented outcome node. */
+export async function pathTitles(
+  db: D1Database,
+  g: Graph,
+  a: Pick<Assignment, 'node_id' | 'edge_id'>
+): Promise<string[]> {
+  const edge = a.edge_id
+    ? await sql(
+        db,
+        `SELECT e.title, (SELECT x.node_id FROM graph_results r JOIN graph_attempts t ON t.id=r.attempt_id
+           JOIN graph_assignments x ON x.id=t.assignment_id WHERE r.id=e.source_result_id) AS origin
+         FROM graph_edges e WHERE e.id=? AND e.graph_id=?`,
+        a.edge_id,
+        g.id
+      ).first<{ title: string; origin: string | null }>()
+    : null
+  const start = edge ? edge.origin : a.node_id
+  const chain = start
+    ? await rows<{ title: string; kind: string }>(
+        db,
+        `WITH RECURSIVE up(id,title,kind,parent_id,depth) AS (
+           SELECT id,title,kind,parent_id,0 FROM graph_nodes WHERE id=? AND graph_id=?
+           UNION ALL SELECT n.id,n.title,n.kind,n.parent_id,up.depth+1 FROM graph_nodes n JOIN up ON n.id=up.parent_id WHERE up.depth<8)
+         SELECT title,kind FROM up ORDER BY depth DESC`,
+        start,
+        g.id
+      )
+    : []
+  const titles = chain.map((n) => n.title)
+  if (chain[0]?.kind !== 'goal') titles.unshift(g.title)
+  if (edge) titles.push(edge.title)
+  return titles
+}
+
+/** Inbox subject: the graph and the last step of the path, so the task list names what the agent works on. */
+export async function taskSubject(db: D1Database, g: Graph, a: Assignment): Promise<string> {
+  const path = await pathTitles(db, g, a)
+  const leaf = path.length > 1 ? `: ${clip(path[path.length - 1], 80)}` : ''
+  return `[Graph · ${clip(g.title, 40)}] ${a.role}${leaf}`
 }

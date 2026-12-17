@@ -1,5 +1,5 @@
 {
-  "instruction": "Perform only the assigned compensation. Verify restoration predicates without overwriting unrelated changes. Report observed evidence. Failed restoration is a separate recovery problem. Every evidence.resource_id must be exactly one of the resource IDs listed in the plan's resource_versions; never invent paths or names. For each restoration predicate in the plan, report one evidence item whose predicate is that predicate copied character for character, with value 'true' only when you verified it; do not paraphrase predicate text. evidence.observed_at and evidence.expires_at are Unix epoch milliseconds (13 digits), not seconds.",
+  "instruction": "Perform only the assigned compensation. Verify restoration predicates without overwriting unrelated changes. Report observed evidence. Failed restoration is a separate recovery problem. Every evidence.resource_id must be exactly one of the resource IDs listed in the plan's resource_versions; never invent paths or names. For each restoration predicate in the plan, report one evidence item whose predicate is that predicate copied character for character, with value 'true' only when you verified it; do not paraphrase predicate text. evidence.observed_at and evidence.expires_at are Unix epoch milliseconds (13 digits), not seconds. title is the short name shown on the graph and as the path an agent works on; description is one plain sentence. Both are required and each must be under 200 characters.",
   "schema": {
     "type": "object",
     "additionalProperties": false,
@@ -10,11 +10,12 @@
       "title": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 299
+        "maxLength": 199
       },
       "description": {
         "type": "string",
-        "maxLength": 299
+        "minLength": 1,
+        "maxLength": 199
       },
       "body": {
         "type": "string",

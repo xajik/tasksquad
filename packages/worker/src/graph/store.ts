@@ -1,9 +1,12 @@
 import { ulid } from 'ulidx'
 import {
   hash,
+  label,
+  LABEL_MAX,
   policy,
   prompt,
   skillInstruction,
+  summarize,
   templates,
   type Policy,
   type Role,
@@ -228,8 +231,8 @@ export function nodeStatements(
         nodeId,
         g.id,
         kind,
-        content.title,
-        content.description,
+        label(content.title, `${kind} title`),
+        label(content.description, `${kind} description`),
         content.body,
         parent,
         source,
@@ -248,6 +251,28 @@ export function nodeStatements(
   }
 }
 
+/** Inserts an edge (an action between two states). Title and description are required short labels. */
+export function edgeStatement(
+  db: D1Database,
+  g: Graph,
+  edge: { id: string; from: string; to: string; content: Data; source: string; expected?: unknown }
+): D1PreparedStatement {
+  return sql(
+    db,
+    'INSERT INTO graph_edges(id,graph_id,from_id,to_id,title,description,body,source_result_id,created_at,expected_score) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    edge.id,
+    g.id,
+    edge.from,
+    edge.to,
+    label(edge.content.title, 'action title'),
+    label(edge.content.description, 'action description'),
+    edge.content.body,
+    edge.source,
+    Date.now(),
+    edge.expected ?? null
+  )
+}
+
 export async function create(db: D1Database, teamId: string, ownerId: string, data: Data): Promise<Graph> {
   const p = policy(data.policy as Partial<Policy>)
   let rule = data.rule as Rule
@@ -264,9 +289,11 @@ export async function create(db: D1Database, teamId: string, ownerId: string, da
     throw new Error('A nonempty scoped sufficient success rule is required')
   // Evidence text is NFC-normalized when parsed, so the stored rule must be too or it can never match.
   rule = { ...rule, predicates: rule.predicates.map((x) => x.normalize('NFC')), scope: rule.scope.normalize('NFC') }
+  // The graph's title and description label its goal node, so they follow the node label rule (an empty
+  // description is derived from the goal body below).
   for (const [key, max] of [
-    ['title', 299],
-    ['description', 299],
+    ['title', LABEL_MAX],
+    ['description', LABEL_MAX],
     ['body', 3999],
     ['start_state', 3999]
   ] as const) {
@@ -301,14 +328,14 @@ export async function create(db: D1Database, teamId: string, ownerId: string, da
     db,
     g,
     'observed',
-    { title: 'Observed start', description: '', body: g.start_state },
+    { title: 'Observed start', description: summarize(g.start_state), body: g.start_state },
     null
   )
   const goal = nodeStatements(
     db,
     g,
     'goal',
-    { title: g.title, description: g.description, body: g.body },
+    { title: g.title, description: g.description.trim() || summarize(g.body, g.title), body: g.body },
     null
   )
   await db.batch([

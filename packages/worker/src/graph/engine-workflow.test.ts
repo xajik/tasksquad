@@ -160,7 +160,7 @@ describe('graph execution workflow', () => {
       JSON.stringify({
         outcome: 'failed',
         title: 'Failure',
-        description: '',
+        description: 'Short description.',
         body: 'Changed only the declared fixture',
         evidence: [],
         actual_cost: 1
@@ -197,7 +197,7 @@ describe('graph execution workflow', () => {
       JSON.stringify({
         restored: true,
         title: 'Restored',
-        description: '',
+        description: 'Short description.',
         body: 'cfg-v1 verified',
         evidence: [observation]
       })
@@ -257,7 +257,7 @@ describe('graph execution workflow', () => {
     const { g, agent, grader } = await fixture(false, true)
     await resource(db, g.id, {
       title: 'Baseline and observations',
-      description: '',
+      description: 'Short description.',
       body: 'Test source',
       visibility: 'execution'
     })
@@ -276,21 +276,21 @@ describe('graph execution workflow', () => {
       db,
       await graph(db, g.id),
       'milestone',
-      { title: 'Private hierarchy only', description: '', body: 'Private milestone body' },
+      { title: 'Private hierarchy only', description: 'Short description.', body: 'Private milestone body' },
       null
     )
     const unpublished = nodeStatements(
       db,
       await graph(db, g.id),
       'outcome',
-      { title: 'Unexecuted proposal', description: '', body: 'Not observed' },
+      { title: 'Unexecuted proposal', description: 'Short description.', body: 'Not observed' },
       null
     )
     const inactive = nodeStatements(
       db,
       await graph(db, g.id),
       'observed',
-      { title: 'Retired observation', description: '', body: 'Stale' },
+      { title: 'Retired observation', description: 'Short description.', body: 'Stale' },
       null
     )
     await commit(db, await graph(db, g.id), 'seed_context_boundaries', null, {}, [
@@ -319,7 +319,7 @@ describe('graph execution workflow', () => {
       g.id,
       agent,
       JSON.stringify({
-        subgoals: [{ title: 'Measure', description: '', body: 'Read the source', necessity_confidence: 0.8 }]
+        subgoals: [{ title: 'Measure', description: 'Short description.', body: 'Read the source', necessity_confidence: 0.8 }]
       })
     )
     await tick(env(), g.id)
@@ -338,7 +338,9 @@ describe('graph execution workflow', () => {
     const action = {
       title: 'Bounded action',
       expected_quality: 0.7,
-      description: '',
+      description: 'Short description.',
+      outcome_title: 'Source measured',
+      outcome_description: 'State after the action.',
       body: 'Measure source',
       from_id: source,
       baseline: 'cfg-v1',
@@ -370,6 +372,19 @@ describe('graph execution workflow', () => {
     await tick(env(), g.id)
     const before = await snapshot(db, await graph(db, g.id))
     expect((before.assignments as Assignment[]).find((a) => a.role === 'execute')?.status).toBe('running')
+    // The action is the edge; the state it leaves behind is a separately labelled outcome node.
+    const edgeRow = (before.edges as { title: string; description: string; to_id: string }[])[0]
+    expect(edgeRow).toMatchObject({ title: 'Bounded action', description: 'Short description.' })
+    expect((before.nodes as { id: string; title: string; description: string }[]).find((n) => n.id === edgeRow.to_id))
+      .toMatchObject({ title: 'Source measured', description: 'State after the action.' })
+    // The execute task names the path it works on: goal › milestone › action.
+    const executeTask = await sql(
+      db,
+      "SELECT task.subject, m.body FROM graph_attempts t JOIN graph_assignments a ON a.id=t.assignment_id JOIN tasks task ON task.id=t.task_id JOIN messages m ON m.task_id=task.id WHERE a.graph_id=? AND a.role='execute'",
+      g.id
+    ).first<{ subject: string; body: string }>()
+    expect(executeTask!.subject).toMatch(/^\[Graph · .+\] execute: Bounded action$/)
+    expect(executeTask!.body).toMatch(/Path: .+ › Measure › Bounded action\n/)
     const evidence = {
       id: crypto.randomUUID(),
       predicate: 'verified',
@@ -385,7 +400,7 @@ describe('graph execution workflow', () => {
       JSON.stringify({
         outcome: 'complete',
         title: 'Observed',
-        description: '',
+        description: 'Short description.',
         body: 'Observation',
         evidence: [evidence],
         actual_cost: 1
@@ -445,7 +460,7 @@ describe('graph execution workflow', () => {
   })
   it.each(['grade', 'project'])('parks an exhausted %s, runs independent work and retries without losing history', async (role) => {
     const { g, agent, grader, user } = await preparedExecution()
-    await deliver(g.id, agent, JSON.stringify({ outcome: 'complete', title: 'Measured', description: '', body: '', evidence: [], actual_cost: 0 }))
+    await deliver(g.id, agent, JSON.stringify({ outcome: 'complete', title: 'Measured', description: 'Short description.', body: '', evidence: [], actual_cost: 0 }))
     await tick(env(), g.id)
     if (role === 'project') {
       await deliver(g.id, grader, JSON.stringify({ local_score: 0, evidence_ids: [], reason: 'No measured change' }))
@@ -498,7 +513,7 @@ describe('graph execution workflow', () => {
 
   it.each([false, 'quality_50'] as const)('cancels a failed review without inventing a grade (review=%s)', async (mode) => {
     const { g, agent } = await preparedExecution(mode)
-    await deliver(g.id, agent, JSON.stringify({ outcome: 'complete', title: 'Measured', description: '', body: '', evidence: [], actual_cost: 0 }))
+    await deliver(g.id, agent, JSON.stringify({ outcome: 'complete', title: 'Measured', description: 'Short description.', body: '', evidence: [], actual_cost: 0 }))
     await tick(env(), g.id)
     const [review] = await rows<Assignment>(db, "SELECT * FROM graph_assignments WHERE graph_id=? AND role='grade'", g.id)
     await expect(run(db, g.id, 'cancel_review', { assignment_id: review.id })).rejects.toThrow('blocked or failed')
@@ -527,7 +542,7 @@ describe('graph execution workflow', () => {
     const evidence = { id: 'measurement', predicate: 'verified', value: 'true', scope: 'test',
       observed_at: Date.now(), expires_at: Date.now() + 60_000, resource_id: ref }
     const { attempt } = await deliver(g.id, agent, JSON.stringify({
-      outcome: 'complete', title: 'Measured', description: '', body: '', evidence: [evidence], actual_cost: 1
+      outcome: 'complete', title: 'Measured', description: 'Short description.', body: '', evidence: [evidence], actual_cost: 1
     }))
     await tick(env(), g.id)
     const result = () => sql(db, 'SELECT * FROM graph_results WHERE attempt_id=?', attempt.id).first<Result>()
@@ -585,7 +600,7 @@ describe('graph execution workflow', () => {
       agent,
       JSON.stringify({
         subgoals: [
-          { title: 'Local task', description: '', body: 'Measure the baseline', necessity_confidence: 0.8 }
+          { title: 'Local task', description: 'Short description.', body: 'Measure the baseline', necessity_confidence: 0.8 }
         ]
       })
     )

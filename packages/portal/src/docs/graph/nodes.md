@@ -8,6 +8,7 @@ In **Home**, select a node for its history or an edge for its action plan.
 
 - **Goal and milestone nodes** guide planning. The observed start records your baseline.
 - **Action edges** connect an observation to a proposed outcome. Graph records the actual outcome separately when it accepts a result. An undo records whether restoration succeeded.
+- **Titles and descriptions** label every node and edge. Each is required and under 200 characters, so it fits the canvas preview. An action's title also names the path an agent works on: its inbox task reads `[Graph · <graph>] execute: <action>`, and the step opens with `Path: <goal> › <milestone> › <action>`.
 - **Tags and resources** add context to nodes. Search matches node tags and text in nodes, edges and resources.
 
 Under **Resources**, choose **Add resource** or attach an existing version to a node. Graph supplies **Execution context** resources to executors. **Private planning** excludes a resource from that list, but team members can still find it in Graph.

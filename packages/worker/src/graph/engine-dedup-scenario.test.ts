@@ -58,7 +58,9 @@ const reworded: Record<Intent, { title: string; body: string; steps: string[]; e
 const action = (from: string, ref: string, t: { title: string; body: string; steps: string[]; effects: string[] }) => ({
   title: t.title,
   expected_quality: 0.7,
-  description: '',
+  description: 'Short description.',
+  outcome_title: `After: ${t.title}`,
+  outcome_description: 'State after the action.',
   body: t.body,
   from_id: from,
   baseline: 'cfg-v1',
@@ -73,7 +75,7 @@ const action = (from: string, ref: string, t: { title: string; body: string; ste
 
 async function seeded() {
   const { g, agent } = await fixture(false)
-  await resource(db, g.id, { title: 'Source', description: '', body: 'Baseline', visibility: 'execution' })
+  await resource(db, g.id, { title: 'Source', description: 'Short description.', body: 'Baseline', visibility: 'execution' })
   const source = (await rows<{ id: string }>(db, "SELECT id FROM graph_nodes WHERE graph_id=? AND kind='observed'", g.id))[0].id
   const ref = (await rows<{ id: string }>(db, 'SELECT id FROM graph_resources WHERE graph_id=?', g.id))[0].id
   await sql(db, 'INSERT INTO graph_agent_capabilities(agent_id,version,seen_at) VALUES(?,1,?)', agent, Date.now()).run()

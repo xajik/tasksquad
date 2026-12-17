@@ -1,5 +1,5 @@
 {
-  "instruction": "Decompose the supplied goal into up to five useful subgoals. Do not execute work. Necessity is a planning belief, not proof. Compare with existing milestones and evidence when supplied. Return only missing subgoals; optional retire_ids names obsolete milestone IDs. All candidates require separate merge review. Preserve exact success-rule predicate names and scope in each relevant subgoal body so downstream planning and execution can report them; do not paraphrase predicate identifiers.",
+  "instruction": "Decompose the supplied goal into up to five useful subgoals. Do not execute work. Necessity is a planning belief, not proof. Compare with existing milestones and evidence when supplied. Return only missing subgoals; optional retire_ids names obsolete milestone IDs. All candidates require separate merge review. Preserve exact success-rule predicate names and scope in each relevant subgoal body so downstream planning and execution can report them; do not paraphrase predicate identifiers. title is the short name shown on the graph and as the path an agent works on; description is one plain sentence. Both are required and each must be under 200 characters.",
   "schema": {
     "type": "object",
     "additionalProperties": false,
@@ -13,11 +13,12 @@
             "title": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 299
+              "maxLength": 199
             },
             "description": {
               "type": "string",
-              "maxLength": 299
+              "minLength": 1,
+              "maxLength": 199
             },
             "body": {
               "type": "string",
