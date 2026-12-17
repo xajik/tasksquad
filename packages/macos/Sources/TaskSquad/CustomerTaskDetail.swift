@@ -206,30 +206,33 @@ struct CustomerTaskDetail: View {
                 .onChange(of: reply) { _, text in if text.isEmpty { model.drafts.remove(replyDraft) } else { model.drafts.save(["body": .string(text)], scope: replyDraft) } }
                 .frame(minHeight: 44, maxHeight: 140).fixedSize(horizontal: false, vertical: true)
                 .overlay(alignment: .topLeading) {
-                    if reply.isEmpty { Text("Reply…").foregroundStyle(.tertiary).padding(.leading, 5).allowsHitTesting(false) }
+                    if reply.isEmpty { Text("Reply…").font(Theme.body).foregroundStyle(.secondary).padding(.leading, 5).allowsHitTesting(false) }
                 }
                 .accessibilityLabel("Reply").accessibilityIdentifier("field-body")
             if !files.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(files) { file in
-                        HStack(spacing: 4) {
-                            Image(systemName: "paperclip"); Text(file.name).lineLimit(1)
-                            Button { files.removeAll { $0.id == file.id } } label: { Image(systemName: "xmark.circle.fill") }
-                                .buttonStyle(.borderless).accessibilityLabel("Remove " + file.name)
-                        }.font(Theme.caption).padding(.horizontal, 8).padding(.vertical, 3).background(Theme.muted, in: Capsule())
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        ForEach(files) { file in
+                            HStack(spacing: 4) {
+                                Image(systemName: "paperclip"); Text(file.name).lineLimit(1)
+                                Button { files.removeAll { $0.id == file.id } } label: { Image(systemName: "xmark.circle.fill") }
+                                    .buttonStyle(.borderless).accessibilityLabel("Remove " + file.name)
+                            }.font(Theme.caption).padding(.horizontal, 8).padding(.vertical, 3).background(Theme.muted, in: Capsule())
+                        }
                     }
                 }
             }
             if scheduled { DatePicker("Send at", selection: $scheduledDate, in: Date()...) }
             HStack(spacing: 10) {
-                Button { do { files += try CustomerFiles.chooseImages() } catch { model.error = error.localizedDescription } } label: { Label("Attach Images…", systemImage: "paperclip") }
+                Button { do { files += try CustomerFiles.chooseImages() } catch { model.error = error.localizedDescription } } label: { Label("Attach Images…", systemImage: "paperclip").frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }
                     .buttonStyle(.borderless).help("Attach images, or drop them here")
-                Toggle(isOn: $scheduled) { Label("Send Later", systemImage: "clock") }.toggleStyle(.button).buttonStyle(.borderless).help("Schedule this reply")
+                Toggle(isOn: $scheduled) { Label("Send Later", systemImage: "clock").frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }.toggleStyle(.button).buttonStyle(.borderless).help("Schedule this reply")
                 Spacer()
                 Button { Task { await send(reply) } } label: {
                     HStack(spacing: 6) { if sending { ProgressView().controlSize(.mini) }; Text(scheduled ? "Schedule" : "Send") }
                 }
-                .buttonStyle(.glassProminent).keyboardShortcut(.return, modifiers: .command).help("Send (⌘↩)")
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .keyboardShortcut(.return, modifiers: .command).help(scheduled ? "Schedule (⌘↩)" : "Send (⌘↩)")
                 .disabled(sending || model.busy || (reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))
                 .accessibilityIdentifier("editor-submit")
             }.labelStyle(.iconOnly)
