@@ -1,0 +1,34 @@
+include:
+  - project.yml
+name: TaskSquadStore
+targets:
+  TaskSquad:
+    settings:
+      base:
+        SUPPORTS_MACCATALYST: YES
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        CODE_SIGN_ENTITLEMENTS: MacStore.entitlements
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.developer-tools
+  MacStoreUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources: [MacStoreUITests]
+    dependencies:
+      - target: TaskSquad
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.tasksquad.portal.workspaceTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: TaskSquad
+schemes:
+  StoreWorkspace:
+    build:
+      targets:
+        TaskSquad: all
+    test:
+      targets: [MacStoreUITests]

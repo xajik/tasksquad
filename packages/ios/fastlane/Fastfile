@@ -8,6 +8,24 @@ output = File.join(root, ".build", "fastlane")
 identifier = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
 team = CredentialsManager::AppfileConfig.try_fetch_value(:team_id)
 
+platform :mac do
+  desc "Archive and export the sandboxed Mac workspace for App Store Connect"
+  lane :package do
+    dir = File.join(root, ".build", "StoreMac")
+    archive = File.join(dir, "TaskSquad.xcarchive")
+    Dir.chdir(root) do
+      sh("xcodegen", "generate", "--spec", "mac-store.yml")
+      sh("xcodebuild", "-project", "TaskSquadStore.xcodeproj", "-scheme", "TaskSquad",
+         "-destination", "generic/platform=macOS,variant=Mac Catalyst", "-configuration", "Release",
+         "-derivedDataPath", dir, "-archivePath", archive, "-skipPackagePluginValidation",
+         "-allowProvisioningUpdates", "DEVELOPMENT_TEAM=#{team}", "archive")
+      sh("xcodebuild", "-exportArchive", "-archivePath", archive, "-exportPath", File.join(dir, "export"),
+         "-exportOptionsPlist", "MacExport.plist", "-allowProvisioningUpdates")
+      sh("pkgutil", "--check-signature", File.join(dir, "export", "TaskSquad.pkg"))
+    end
+  end
+end
+
 platform :ios do
   desc "Run the workspace contract tests against the local fixture"
   lane :contract do

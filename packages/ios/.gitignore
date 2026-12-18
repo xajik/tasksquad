@@ -1,4 +1,5 @@
 .build/
+TaskSquadStore.xcodeproj/
 .swiftpm/
 xcuserdata/
 
