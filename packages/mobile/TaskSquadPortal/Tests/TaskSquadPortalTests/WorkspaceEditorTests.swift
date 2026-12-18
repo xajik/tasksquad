@@ -63,6 +63,11 @@ final class WorkspaceEditorTests: XCTestCase {
         for status in ["running", "done", "idle", "live", "accumulating"] { XCTAssertEqual(StatusPresentation(status).variant, .default, status) }
         for status in ["queued", "waiting_input", "scheduled", "stuck", "wrapping_up"] { XCTAssertEqual(StatusPresentation(status).variant, .secondary, status) }
         for status in ["failed", "error"] { XCTAssertEqual(StatusPresentation(status).variant, .destructive, status) }
+        XCTAssertEqual(StatusPresentation("done").tone, .success)
+        XCTAssertEqual(StatusPresentation("running").tone, .info)
+        XCTAssertEqual(StatusPresentation("waiting_input").tone, .warning)
+        XCTAssertEqual(StatusPresentation("failed").tone, .danger)
+        XCTAssertEqual(StatusPresentation("pending").tone, .neutral)
         XCTAssertEqual(StatusPresentation("something_new").variant, .outline, "Unknown statuses are neutral")
     }
 }

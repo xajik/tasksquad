@@ -41,8 +41,11 @@ struct MainWindow: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let error = customer.error { ErrorBanner(message: error) { customer.error = nil } }
+            if let error = customer.error {
+                ErrorBanner(message: error) { customer.error = nil }.transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
+        .animation(.smooth(duration: Theme.motionBase), value: customer.error)
         .toolbar {
             ToolbarItemGroup(placement: .status) {
                 DaemonControl(control: control)

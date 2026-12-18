@@ -15,7 +15,11 @@ struct CustomerTaskDetail: View {
     @State private var files: [CustomerUpload] = []
     @State private var scheduled = false
     @State private var scheduledDate = Date().addingTimeInterval(3600)
-    @State private var follow = true
+    /// Whether the conversation is scrolled to the end. New messages scroll into
+    /// view only then, so reading older ones is never interrupted.
+    @State private var atLatest = true
+    @State private var hoveredMessage: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sending = false
     @State private var supervisorPort = "7374"
     @State private var dropTargeted = false
@@ -33,9 +37,7 @@ struct CustomerTaskDetail: View {
         return json["options"]?.array?.compactMap(\.string) ?? []
     }
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollViewReader { reader in
+        ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if supervisorOnly { supervisorControls }
@@ -47,24 +49,63 @@ struct CustomerTaskDetail: View {
                                 }
                             }
                         }
-                        ForEach(shownMessages) { message in messageView(message) }
+                        ForEach(shownMessages) { message in
+                            messageView(message).transition(arrival)
+                        }
                         if shownMessages.isEmpty {
                             Text(supervisorOnly ? "No supervisor reports yet." : "No messages yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                         }
                         Color.clear.frame(height: 1).id("bottom")
-                    }.padding(20).frame(maxWidth: 860).frame(maxWidth: .infinity)
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 860).frame(maxWidth: .infinity)
+                    .animation(reduceMotion ? nil : .easeOut(duration: Theme.motionBase), value: shownMessages.map(\.id))
                 }
                 // Messages fade out under the header and the floating reply bar.
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
-                .onChange(of: shownMessages.count) { if follow { reader.scrollTo("bottom", anchor: .bottom) } }
-                .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar }
-            }
+                // A conversation opens at its newest message, like Messages.
+                .defaultScrollAnchor(.bottom, for: .initialOffset)
+                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    // The offset counts from under the header, and the container
+                    // excludes the header and reply bar, so this is the visible end.
+                    geometry.contentOffset.y + geometry.contentInsets.top + geometry.containerSize.height >= geometry.contentSize.height - 48
+                } action: { _, value in atLatest = value }
+                .onChange(of: shownMessages.count) { if atLatest { scrollToLatest(reader) } }
+                .safeAreaBar(edge: .top, spacing: 0) { header }
+                .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar(reader) }
         }
         .onChange(of: ui.replyFocus) { replyFocused = true }
     }
+    /// DESIGN.md §10 fade-in: content arriving rises 8pt as it fades in.
+    private var arrival: AnyTransition { reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)) }
+    private func scrollToLatest(_ reader: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .smooth(duration: Theme.motionSlow)) { reader.scrollTo("bottom", anchor: .bottom) }
+    }
+    /// Shown while reading older messages: back to the newest one (⌘↓).
+    @ViewBuilder private func jumpToLatest(_ reader: ScrollViewProxy) -> some View {
+        if !atLatest, !shownMessages.isEmpty {
+            Button { scrollToLatest(reader) } label: {
+                Label("Jump to Latest", systemImage: "arrow.down").font(Theme.callout.weight(.medium))
+                    .padding(.horizontal, 12).padding(.vertical, 6).contentShape(Capsule())
+            }
+            .buttonStyle(.plain).tsqGlass(interactive: true, radius: 20)
+            .keyboardShortcut(.downArrow, modifiers: .command).help("Jump to the newest message (⌘↓)")
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            .accessibilityIdentifier("jump-to-latest")
+        }
+    }
     /// The controls layer: a permission prompt and the reply field float over the
     /// conversation as Liquid Glass, blending when they sit together.
-    @ViewBuilder private var bottomBar: some View {
+    @ViewBuilder private func bottomBar(_ reader: ScrollViewProxy) -> some View {
+        VStack(spacing: 8) {
+            jumpToLatest(reader)
+            controls
+        }
+        .tsqGlassContainer(spacing: 8).padding(10).frame(maxWidth: 860).frame(maxWidth: .infinity)
+        .animation(reduceMotion ? nil : .smooth(duration: Theme.motionBase), value: atLatest)
+        .animation(reduceMotion ? nil : .smooth(duration: Theme.motionBase), value: permissionOptions)
+    }
+    @ViewBuilder private var controls: some View {
         if let pendingReply {
             HStack {
                 Label("Your reply is scheduled for " + Date(timeIntervalSince1970: pendingReply.number("scheduled_at") / 1000).formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
@@ -72,10 +113,10 @@ struct CustomerTaskDetail: View {
                 Button("Edit…") { editMessage(pendingReply) }
                 Button("Cancel Reply…") { deleteMessage(pendingReply) }
             }
-            .padding(12).tsqGlass().padding(10)
+            .padding(12).tsqGlass()
         } else if !supervisorOnly {
-            VStack(spacing: 8) { permissionBar; composer }
-                .tsqGlassContainer(spacing: 8).padding(10).frame(maxWidth: 860).frame(maxWidth: .infinity)
+            permissionBar
+            composer
         }
     }
     private var header: some View {
@@ -85,7 +126,6 @@ struct CustomerTaskDetail: View {
                 CustomerStatus(status: record.status)
                 Label(model.agentName(record.text("agent_id")), icon: .bot).labelStyle(TSQLabelStyle(spacing: 4)).font(Theme.callout).foregroundStyle(.secondary)
                 Spacer()
-                Toggle("Follow Latest", isOn: $follow).toggleStyle(.checkbox).help("Scroll to new messages as they arrive")
             }
             if record.number("scheduled_at") > Date().timeIntervalSince1970 * 1000 {
                 Label("Scheduled: " + Date(timeIntervalSince1970: record.number("scheduled_at") / 1000).formatted(date: .abbreviated, time: .shortened), systemImage: "clock")
@@ -97,7 +137,7 @@ struct CustomerTaskDetail: View {
                     Label(step, systemImage: index < current ? "checkmark.circle.fill" : index == current ? "arrow.triangle.2.circlepath" : "circle").font(Theme.callout)
                 }
             }
-        }.padding(.horizontal, 20).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .leading)
     }
     private var supervisorControls: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -126,12 +166,17 @@ struct CustomerTaskDetail: View {
                     Badge("Scheduled · " + Date(timeIntervalSince1970: message.number("scheduled_at") / 1000).formatted(date: .abbreviated, time: .shortened), variant: .warning)
                 }
                 Spacer()
-                Text(message.date.formatted(date: .abbreviated, time: .shortened)).font(Theme.caption).foregroundStyle(.secondary)
-                Button { copyText(message.text("body")) } label: { Image(systemName: "doc.on.doc") }.help("Copy message").accessibilityLabel("Copy message")
-                if message.text("role") == "agent" {
-                    gradeIcon("hand.thumbsup", label: "Mark helpful", record: message, grade: 1) { .gradeMessage(task: task, message: message.id, $0) }
-                    gradeIcon("hand.thumbsdown", label: "Mark unhelpful", record: message, grade: 0) { .gradeMessage(task: task, message: message.id, $0) }
+                // Copy and rating appear on hover, as in Mail; a rating once given stays.
+                HStack(spacing: 8) {
+                    Button { copyText(message.text("body")) } label: { Image(systemName: "doc.on.doc") }.help("Copy message").accessibilityLabel("Copy message")
+                    if message.text("role") == "agent" {
+                        gradeIcon("hand.thumbsup", label: "Mark helpful", record: message, grade: 1) { .gradeMessage(task: task, message: message.id, $0) }
+                        gradeIcon("hand.thumbsdown", label: "Mark unhelpful", record: message, grade: 0) { .gradeMessage(task: task, message: message.id, $0) }
+                    }
                 }
+                .opacity(hoveredMessage == message.id || message.value["grade"]?.number != nil ? 1 : 0)
+                .animation(.easeOut(duration: Theme.motionFast), value: hoveredMessage == message.id)
+                Text(message.date.formatted(date: .abbreviated, time: .shortened)).font(Theme.caption).foregroundStyle(.secondary)
             }.buttonStyle(.borderless)
             if message.text("type") == "thinking" || message.text("type") == "tool_use" {
                 DisclosureGroup("Details") { CustomerMarkdown(text: message.text("body")) }.font(Theme.callout)
@@ -144,8 +189,12 @@ struct CustomerTaskDetail: View {
             }
         }
         .padding(14)
-        .background(isUser ? AnyShapeStyle(Theme.tint.opacity(0.08)) : AnyShapeStyle(Theme.card), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.border))
+        // Content stays on plain surfaces under the glass layer: a soft fill and
+        // no outline, your own messages tinted with the accent.
+        .background(isUser ? AnyShapeStyle(Theme.tint.opacity(0.1)) : AnyShapeStyle(.fill.quaternary), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onHover { inside in
+            if inside { hoveredMessage = message.id } else if hoveredMessage == message.id { hoveredMessage = nil }
+        }
         .contextMenu { messageActions(message) }
         .accessibilityElement(children: .contain)
     }
@@ -196,12 +245,13 @@ struct CustomerTaskDetail: View {
                 ForEach(permissionOptions, id: \.self) { option in Button(option) { Task { await send(option) } }.disabled(model.busy || sending) }
             }
             .padding(10).tsqGlass(tint: Theme.amber.opacity(0.3), radius: 14)
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             .accessibilityIdentifier("permission-bar")
         }
     }
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextEditor(text: $reply).font(Theme.body).scrollContentBackground(.hidden).scrollIndicators(.hidden).focused($replyFocused)
+            TextEditor(text: $reply).font(Theme.body).scrollContentBackground(.hidden).scrollIndicators(.never).focused($replyFocused)
                 .onAppear { reply = model.drafts.load(replyDraft)?["body"]?.string ?? reply }
                 .onChange(of: reply) { _, text in if text.isEmpty { model.drafts.remove(replyDraft) } else { model.drafts.save(["body": .string(text)], scope: replyDraft) } }
                 .frame(minHeight: 44, maxHeight: 140).fixedSize(horizontal: false, vertical: true)
@@ -221,8 +271,9 @@ struct CustomerTaskDetail: View {
                         }
                     }
                 }
+                .transition(.opacity)
             }
-            if scheduled { DatePicker("Send at", selection: $scheduledDate, in: Date()...) }
+            if scheduled { DatePicker("Send at", selection: $scheduledDate, in: Date()...).transition(.opacity) }
             HStack(spacing: 10) {
                 Button { do { files += try CustomerFiles.chooseImages() } catch { model.error = error.localizedDescription } } label: { Label("Attach Images…", systemImage: "paperclip").frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }
                     .buttonStyle(.borderless).help("Attach images, or drop them here")
@@ -231,14 +282,17 @@ struct CustomerTaskDetail: View {
                 Button { Task { await send(reply) } } label: {
                     HStack(spacing: 6) { if sending { ProgressView().controlSize(.mini) }; Text(scheduled ? "Schedule" : "Send") }
                 }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+                .buttonStyle(.glassProminent).controlSize(.large)
                 .keyboardShortcut(.return, modifiers: .command).help(scheduled ? "Schedule (⌘↩)" : "Send (⌘↩)")
                 .disabled(sending || model.busy || (reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty))
                 .accessibilityIdentifier("editor-submit")
             }.labelStyle(.iconOnly)
         }
         .padding(12)
+        .animation(reduceMotion ? nil : .smooth(duration: Theme.motionBase), value: scheduled)
+        .animation(reduceMotion ? nil : .smooth(duration: Theme.motionBase), value: files.count)
         .tsqGlass(tint: dropTargeted ? Theme.tint.opacity(0.35) : nil, radius: 18)
+        .animation(.easeOut(duration: Theme.motionFast), value: dropTargeted)
         .dropDestination(for: URL.self) { urls, _ in
             do { files += try urls.map(CustomerFiles.upload); return true }
             catch { model.error = error.localizedDescription; return false }

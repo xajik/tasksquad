@@ -590,6 +590,8 @@ Alert dialogs have no close X: **Cancel** (`outline`) + **Action** (`default` or
 | Text | 12px semibold |
 | Variants | `default` (primary fill), `secondary` (secondary fill), `destructive`, `outline` (border only, `foreground` text) |
 
+**Native badges are tinted, never filled.** In the macOS and iOS apps a badge is its status colour as text on a 15% tint of that colour with a 30% rim (§2.3), chosen by tone: success (`done`, `idle`, `live`), info (`running`, `wrapping_up`), warning (`waiting_input`, `stuck`), danger (`failed`, `error`) and neutral (everything else; `pending` and unknown states as an outline). The variant mapping above stays the same on every platform; only the native rendering differs (`StatusPresentation.tone`, `TSQBadge`).
+
 **Status chip** (overline style): `text-[10px] uppercase tracking-wider font-semibold px-3 py-1 rounded-full bg-muted/50 border border-border/50 text-muted-foreground`.
 
 ### 9.7 Status indicators
@@ -643,6 +645,7 @@ Order: primary, secondary, feedback, then state changes with destructive items l
 - **Popover/menu enter:** fade + zoom 95% + 8px slide from the trigger side.
 - **Looping:** `animate-spin` for loading only; `animate-pulse` for live/active indicators on the web only; the native apps keep them static.
 - Respect `prefers-reduced-motion`: drop translate/zoom and keep the opacity change.
+- **Native transitions:** new messages use `fade-in`; a list's rows animate in and out (`motion-base`); switching records crossfades (`motion-fast`, short enough for arrow-key browsing); a badge's colour and label interpolate when its status changes; floating glass (permission prompt, Jump to Latest, error banner) slides or scales in with a fade. With Reduce Motion on, only the opacity remains.
 
 ---
 
@@ -702,7 +705,7 @@ The macOS and iOS apps are native first. They use the system's controls, layout 
 - Surfaces and text: system semantic colours. Do not paint opaque backgrounds on sidebars or window roots; they hide the system material.
 - Empty states: `ContentUnavailableView`.
 
-**Liquid Glass is for the controls layer, never for content.** Surfaces that float above content use `tsqGlass()` (`TaskSquadDesign/TSQGlass.swift`): the reply bar, a pending-permission prompt, an error banner on iOS and the sign-in card. Apply it once per surface and never to a message, record, card or Markdown, and do not put glass on glass: controls inside a glass surface are borderless, except the one prominent action. Related glass surfaces sit in one container (`tsqGlassContainer`) so they blend as they move together. Floating bars are placed with `safeAreaBar`, so scrolled content fades out under them (`scrollEdgeEffectStyle(.soft)`). Corners are concentric with the window or screen corners (`TSQGlassShape`).
+**Liquid Glass is for the controls layer, never for content.** Surfaces that float above content use `tsqGlass()` (`TaskSquadDesign/TSQGlass.swift`): the reply bar, a pending-permission prompt, an error banner on iOS and the sign-in card. Apply it once per surface and never to a message, record, card or Markdown, and do not put glass on glass: controls inside a glass surface are borderless, except the one prominent action. Related glass surfaces sit in one container (`tsqGlassContainer`) so they blend as they move together. Floating bars are placed with `safeAreaBar`, so scrolled content fades out under them (`scrollEdgeEffectStyle(.soft)`); a record's title bar is one too. Messages sit on a soft fill (`.fill.quaternary`, your own on the accent at 10%) with no outline, and their copy and rating buttons appear on hover. A conversation opens at its newest message and follows new ones while you are at the end; scrolled up, a glass **Jump to Latest** button (⌘↓) takes you back. Corners are concentric with the window or screen corners (`TSQGlassShape`).
 
 **Branded:**
 

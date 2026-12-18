@@ -38,9 +38,23 @@ public enum WorkspacePolicy {
 
 public struct StatusPresentation: Equatable, Sendable {
     public enum Variant: Sendable { case `default`, secondary, destructive, outline }
+    /// The status colour (DESIGN.md §2.3). Native badges are tinted with it
+    /// instead of filled, so a list of tasks reads at a glance.
+    public enum Tone: Sendable { case neutral, info, success, warning, danger }
     public let label: String
     public let variant: Variant
+    public var tone: Tone {
+        switch status {
+        case "done", "idle", "live", "approved", "completed", "online": .success
+        case "running", "accumulating", "wrapping_up": .info
+        case "waiting_input", "stuck", "rejected": .warning
+        case "failed", "error": .danger
+        default: .neutral
+        }
+    }
+    private let status: String
     public init(_ status: String) {
+        self.status = status
         label = status == "waiting_input" ? "Waiting for input" : status.replacingOccurrences(of: "_", with: " ").prefix(1).uppercased() + status.replacingOccurrences(of: "_", with: " ").dropFirst()
         switch status {
         case "running", "done", "idle", "live", "accumulating": variant = .default

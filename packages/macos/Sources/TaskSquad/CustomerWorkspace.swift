@@ -10,6 +10,7 @@ import TaskSquadPortalUI
 struct CustomerRecordList: View {
     @ObservedObject var model: CustomerWorkspaceModel
     @ObservedObject var ui: WorkspaceUI
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var sandbox: SandboxManager?
 
@@ -34,6 +35,8 @@ struct CustomerRecordList: View {
             }
         }
         .listStyle(.inset)
+        // New and finished tasks slide in and out instead of making rows jump.
+        .animation(reduceMotion ? nil : .smooth(duration: Theme.motionBase), value: model.visibleRecords.map(\.id))
         .sheet(item: $sandbox) { manager in
             SandboxView(manager: manager, dashboard: model.dashboardURL)
         }
@@ -154,10 +157,11 @@ struct CustomerRecordRow: View {
 struct CustomerDetail: View {
     @ObservedObject var model: CustomerWorkspaceModel
     @ObservedObject var ui: WorkspaceUI
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
-            if let record = model.selected { detail(record) }
+            if let record = model.selected { detail(record).transition(.opacity) }
             else {
                 ContentUnavailableView {
                     Label { Text("No \(model.section.itemName.capitalized) Selected") } icon: { Icon(model.section.icon, size: 40) }
@@ -165,6 +169,8 @@ struct CustomerDetail: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A quick crossfade between records, short enough for arrow-key browsing.
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.motionFast), value: model.selectedID)
         // The toolbar never changes shape with the selection: the same buttons are
         // always there and are disabled when they do not apply. Buttons that come
         // and go move their neighbours and make the whole bar jump on every click.
