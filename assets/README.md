@@ -2,7 +2,7 @@
 
 [Browse the gallery](index.html) · [Submission worksheet](review/submission.md) · [Test evidence](review/verification.md)
 
-The files are prepared for the English (U.S.) product page. No listing changes, questionnaire responses, review credentials or uploads are part of this package.
+The English (U.S.) iPhone draft leads with the [illustrated gallery](review/team-inbox-preview.png). Upload the four [1206 × 2622 PNGs](screenshots/en-US/team-inbox) in numerical order. Each pairs original artwork with a cropped light appearance capture. The metadata files contain proposed copy.
 
 ## Product page
 
@@ -11,7 +11,7 @@ The files are prepared for the English (U.S.) product page. No listing changes, 
 - The [app icon](branding/TaskSquad-1024.png) is the original opaque 1024 × 1024 asset. The binary supplies the App Store icon.
 - Use the numbered screenshots in each display folder in order. On compact displays the inbox leads into the conversation. The larger layouts show those views together. The remaining images show a shared note and agent status. No preview video is included.
 
-## Screenshot sets
+## Full-screen source captures
 
 | Device | Size | Appearance | Count |
 | --- | --- | --- | --- |

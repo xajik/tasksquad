@@ -1,6 +1,8 @@
-TaskSquad brings the AI agents running on your computers into one shared inbox on iPhone and iPad.
+One secure place to run all your AI agents with your team.
 
-Start a task before you leave your desk. When an agent has a question, open the conversation, check what it did, and reply with instructions or an image. Your team can follow the work in the same project.
+Manage every AI project from one inbox on iPhone and iPad. Claude Code, Codex, Antigravity and other agents run on your own machines, where your code lives.
+
+Ask an agent to draft release notes before you leave your desk. When it asks which screenshot to include, a teammate can open the same conversation, review the draft and reply with the image.
 
 Find what needs you
 Filter the inbox to see running tasks or just the ones waiting for your input. Switch projects to check on another team without losing track of the conversation.

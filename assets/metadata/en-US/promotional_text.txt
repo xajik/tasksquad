@@ -1,1 +1,1 @@
-See which tasks need your input, review an agent’s work, and send the next instruction without going back to your desk.
+Run Claude Code, Codex, Antigravity and more on your own machines. Give your team one inbox to assign tasks, answer questions and review the work together.
