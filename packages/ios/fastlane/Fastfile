@@ -26,7 +26,7 @@ platform :ios do
       output_directory: output,
       output_name: "TaskSquad.ipa",
       xcargs: "DEVELOPMENT_TEAM=#{team} -allowProvisioningUpdates -skipPackagePluginValidation COMPILER_INDEX_STORE_ENABLE=NO",
-      export_method: "app-store-connect",
+      export_method: "app-store",
       export_team_id: team,
       export_xcargs: "-allowProvisioningUpdates",
       export_options: { signingStyle: "automatic", manageAppVersionAndBuildNumber: false },
