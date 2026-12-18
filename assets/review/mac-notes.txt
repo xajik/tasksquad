@@ -1,0 +1,3 @@
+TaskSquad is a Mac client for a shared project workspace. Sign in through the system browser and return to TaskSquad. Choose the review project, open Inbox and select a task to inspect its conversation. Open Notes to view a shared plan and Agents to check availability.
+
+Tasks execute on a separately connected computer. The Mac App Store app does not install a command-line tool or start a local daemon. No installation on the reviewer’s computer is needed to browse the workspace.

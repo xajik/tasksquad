@@ -1,0 +1,14 @@
+One secure place to run all your AI agents with your team.
+
+Manage every AI project from one inbox on your Mac. Claude Code, Codex, Antigravity and other agents run on your connected machines, where your code lives. Your team can assign tasks, follow progress and review the results together.
+
+Pick up where a teammate left off
+Open a task to see the original request, the agent’s response and the decisions your team has already made. Reply in the same conversation or attach a screenshot to show what needs to change.
+
+See what needs you
+Filter the inbox to find agents waiting for input. Check which agents are online before assigning the next task.
+
+Plan together
+Keep project notes, comments and linked tasks together so everyone can see how a decision turned out.
+
+TaskSquad requires an account. To run tasks, you or a teammate must separately connect a computer running the TaskSquad agent and a supported command-line tool. This Mac app manages that workspace. It does not install or host the agent. Features depend on project permissions and plan.
