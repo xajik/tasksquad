@@ -11,7 +11,7 @@ import { importMasterKey, unwrapDEK, exportKey } from '../crypto.js'
 import { sendFCMNotification } from '../fcm.js'
 import { getCombinedInboxVersion } from '../inbox_version.js'
 import { calculateNextRun, type ConveyorRow } from './conveyors.js'
-import { TaskStatus, AgentStatus, SessionStatus, AgentMode, MessageType } from '../statuses.js'
+import { TaskStatus, AgentStatus, SessionStatus, AgentMode, MessageType, TASK_IS_OPEN, TASK_HAS_LIVE_SESSION } from '../statuses.js'
 import { onTaskDone } from '../planner/hook.js'
 import { readMessageAttachment, fetchAttachmentsForMessages, ATTACHMENT_MAX_PER_MESSAGE, agentKeyPrefix, sanitizeFilename, isAgentUploadKey } from './helpers.js'
 
@@ -161,7 +161,7 @@ export async function processAgentHeartbeat(
 
         // SYNC: if daemon says it's running but DB says it's waiting_input, un-pause.
         if (agentStatus === AgentStatus.Running && task.status === TaskStatus.WaitingInput) {
-          await env.DB.prepare("UPDATE tasks SET status = ? WHERE id = ?")
+          await env.DB.prepare(`UPDATE tasks SET status = ? WHERE id = ? AND ${TASK_IS_OPEN} AND ${TASK_HAS_LIVE_SESSION}`)
             .bind(TaskStatus.Running, state.current_task_id)
             .run()
         }
@@ -190,7 +190,7 @@ export async function processAgentHeartbeat(
             ops.push(
               env.DB.prepare("UPDATE agents SET status = ? WHERE id = ?").bind(AgentStatus.Running, agentId),
               env.DB.prepare("UPDATE agent_state SET mode = ?, updated_at = ? WHERE agent_id = ?").bind(AgentMode.Running, now, agentId),
-              env.DB.prepare("UPDATE tasks SET status = ? WHERE id = ?").bind(TaskStatus.Running, state.current_task_id),
+              env.DB.prepare(`UPDATE tasks SET status = ? WHERE id = ? AND ${TASK_IS_OPEN} AND ${TASK_HAS_LIVE_SESSION}`).bind(TaskStatus.Running, state.current_task_id),
             )
           }
           if (!liveInput) {
@@ -680,7 +680,8 @@ export async function sessionOpen(req: Request, env: Env, _ctx: unknown, daemon:
   const openOps: D1PreparedStatement[] = [
     env.DB.prepare('INSERT INTO sessions (id, task_id, agent_id, status, started_at, daemon_device) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(sessionId, task_id, agentId, SessionStatus.Running, now, body.daemon_device ?? null),
-    env.DB.prepare("UPDATE tasks SET status = ?, started_at = ? WHERE id = ?")
+    // Closed since it was offered: it stays closed and the next heartbeat cancels this session.
+    env.DB.prepare(`UPDATE tasks SET status = ?, started_at = ? WHERE id = ? AND ${TASK_IS_OPEN}`)
       .bind(TaskStatus.Running, now, task_id),
     env.DB.prepare('UPDATE agent_state SET current_task_id = ?, current_session = ?, mode = ?, tmux_session = ?, updated_at = ? WHERE agent_id = ?')
       .bind(task_id, sessionId, AgentMode.Accumulating, tmux_session ?? null, now, agentId),
@@ -748,7 +749,7 @@ export async function sessionClose(req: Request, env: Env, _ctx: unknown, daemon
   const ops = [
     env.DB.prepare('UPDATE sessions SET status = ?, closed_at = ? WHERE id = ?')
       .bind(effectiveStatus, now, session_id),
-    env.DB.prepare('UPDATE tasks SET status = ?, completed_at = ? WHERE id = ?')
+    env.DB.prepare(`UPDATE tasks SET status = ?, completed_at = ? WHERE id = ? AND ${TASK_IS_OPEN}`)
       .bind(taskStatus, now, session.task_id),
     env.DB.prepare('UPDATE agents SET status = ? WHERE id = ?')
       .bind(agentStatus, agentId),
@@ -838,7 +839,7 @@ async function sessionDetach(env: Env, daemon: DaemonContext, sessionId: string,
           WHERE task_id = ?1 AND role = 'user' AND delivered_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= ?2)
         ) THEN ?3 ELSE ?4 END,
         completed_at = NULL
-      WHERE id = ?1
+      WHERE id = ?1 AND ${TASK_IS_OPEN}
     `).bind(session.task_id, now, TaskStatus.Pending, TaskStatus.WaitingInput))
   }
   if (resumeFailed) {
@@ -962,7 +963,8 @@ export async function sessionNotify(req: Request, env: Env, _ctx: unknown, daemo
     env.DB.prepare('INSERT INTO messages (id, task_id, sender_id, role, body, created_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(msgId, session.task_id, null, 'agent', message, now),
     env.DB.prepare("UPDATE agents SET status = ? WHERE id = ?").bind(AgentStatus.WaitingInput, agentId),
-    env.DB.prepare("UPDATE tasks SET status = ? WHERE id = ?").bind(TaskStatus.WaitingInput, session.task_id),
+    // The user may have closed the task mid-turn; the next heartbeat then ends this session.
+    env.DB.prepare(`UPDATE tasks SET status = ? WHERE id = ? AND ${TASK_IS_OPEN}`).bind(TaskStatus.WaitingInput, session.task_id),
     env.DB.prepare("UPDATE agent_state SET mode = ?, updated_at = ? WHERE agent_id = ?").bind(AgentMode.WaitingInput, now, agentId),
     ...(resume ? [
       env.DB.prepare('UPDATE tasks SET resume_provider = ?, resume_session_id = ? WHERE id = ?')

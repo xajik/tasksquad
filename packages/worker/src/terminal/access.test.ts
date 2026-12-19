@@ -49,7 +49,7 @@ class FakeDB {
   }
 
   private run(sql: string, args: unknown[]): { meta: { changes: number } } {
-    if (sql === 'UPDATE portals SET status = ?, session_id = ?, started_at = ? WHERE id = ?') {
+    if (sql === "UPDATE portals SET status = ?, session_id = ?, started_at = ? WHERE id = ? AND status = 'pending'") {
       const [status, sessionId, , id] = args as [string, string, number, string]
       const p = this.portals.find(p => p.id === id)
       if (!p) return { meta: { changes: 0 } }

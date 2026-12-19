@@ -89,6 +89,7 @@ go test ./agent -run TestName  # single test
 bun run dev                    # wrangler dev --local
 bun run build                  # wrangler deploy --dry-run (CI "build")
 bun run test                   # vitest;  bunx vitest run src/routes/memory.test.ts -t "name" for one test
+bun run models                 # model check models/*.tla.ts with TLA-ts (https://www.tla-ts.com/llms.txt)
 make migrate-local | make migrate          # apply D1 migrations local | production
 make new-migration name=add_something
 
@@ -126,6 +127,7 @@ GitHub Actions, gated by path filters — a commit only triggers workflows for p
 ## Architecture facts worth knowing before touching daemon↔worker↔client code
 
 - **The daemon polls; nothing pushes to it.** Heartbeats hit `/daemon/heartbeat/batch` every `poll_interval` (default 60s). It learns about new work on the next poll.
+- **Daemon and user requests race on task and portal status.** Between a handler's read and its write, the user can close the task or the CLI can die, so put the condition in the `UPDATE` itself (`TASK_IS_OPEN`, `TASK_HAS_LIVE_SESSION` in `worker/src/statuses.ts`). `worker/models/*.tla.ts` model these handlers one D1 statement per action: change the model together with the handler, never weaken a property to make it pass, and replay any counterexample in `worker/src/routes/task-races.test.ts`.
 - **The web portal polls too** (`setInterval`, 2s Pro / 5s free) for task/message updates. There is no SSE in the task flow.
 - **Task execution**: daemon spawns the provider CLI in a named tmux session (falls back to PTY without tmux), reads output via `tmux pipe-pane` → FIFO, detects completion via provider HTTP hooks (preferred) or process exit, then `POST /daemon/session/close` and uploads the log to R2 via presigned URL.
 - **Live terminal output streams over WebSocket**, not polling: `daemon/agent/terminal_relay.go` dials `worker/src/terminal/relay.ts` (`TerminalRelay` Durable Object), which fans out raw PTY bytes to viewers (xterm.js on web, SwiftTerm on iOS/macOS). Regular tasks (`lifecycle.go`) and Portals (`portal.go`) share the same relay and DO class.

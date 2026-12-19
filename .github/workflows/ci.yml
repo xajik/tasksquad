@@ -60,6 +60,12 @@ jobs:
         working-directory: packages/worker
       - run: make test
         working-directory: packages/worker
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Model check concurrent handlers
+        run: make models
+        working-directory: packages/worker
 
   test-mcp:
     runs-on: ubuntu-latest

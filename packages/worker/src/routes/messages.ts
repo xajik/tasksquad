@@ -248,13 +248,13 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
 
   const attachments = await storeAttachments(env, task.agent_id, id, files)
 
-  // If task was waiting for input, reopen it as pending so daemon picks it up
-  if (task.status === TaskStatus.WaitingInput) {
-    await env.DB
-      .prepare("UPDATE tasks SET status = ?, completed_at = NULL WHERE id = ?")
-      .bind(TaskStatus.Pending, taskId)
-      .run()
-  }
+  // If the task is waiting for input, reopen it as pending so the daemon picks it up.
+  // Checked in the UPDATE, not against the status read above: the task may have been
+  // closed since, or its CLI session may have ended without seeing this message.
+  await env.DB
+    .prepare('UPDATE tasks SET status = ?, completed_at = NULL WHERE id = ? AND status = ?')
+    .bind(TaskStatus.Pending, taskId, TaskStatus.WaitingInput)
+    .run()
 
   // Notify the assigned agent that its inbox has a new message.
   await bumpInboxVersion(env, task.agent_id)

@@ -11,6 +11,15 @@ export const TaskStatus = {
 
 export type TaskStatusValue = typeof TaskStatus[keyof typeof TaskStatus]
 
+// SQL guard for status writes that must not reopen a task closed since it was read.
+// models/task-replies.tla.ts checks every writer that uses it.
+export const TASK_IS_OPEN = "status NOT IN ('done', 'failed', 'cancelled')"
+
+// SQL guard for a heartbeat that shows a task as running: if its CLI session ended since the
+// task was read, nothing would ever pick a 'running' task up again.
+export const TASK_HAS_LIVE_SESSION =
+  "EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = tasks.id AND s.status IN ('running', 'waiting_input'))"
+
 export const AgentStatus = {
   Offline:      'offline',
   Idle:         'idle',

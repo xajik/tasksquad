@@ -32,6 +32,11 @@ new-migration:
 	@test -n "$(name)" || (echo "Usage: make new-migration name=<snake_case_description>" && exit 1)
 	bunx wrangler d1 migrations create tasksquad-db $(name)
 
+# Model check models/*.tla.ts (TLA-ts): every interleaving of the concurrent handlers they describe
+.PHONY: models
+models:
+	bun run models
+
 .PHONY: check
 check:
 	bunx tsc --project tsconfig.check.json --noEmit

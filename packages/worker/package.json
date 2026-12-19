@@ -7,7 +7,8 @@
     "deploy": "wrangler deploy",
     "cf-typegen": "wrangler types",
     "build": "wrangler deploy --dry-run",
-    "test": "vitest run --testTimeout=20000"
+    "test": "vitest run --testTimeout=20000",
+    "models": "tla \"models/*.tla.ts\" -noGenerateSpecTE"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1004.0",
@@ -24,6 +25,7 @@
     "vitest": "^3.2.4",
     "wrangler": "^4.83.0",
     "miniflare": "4.20260301.1",
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "tla": "0.0.22"
   }
 }

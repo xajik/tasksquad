@@ -139,10 +139,12 @@ export async function daemonOpen(req: Request, env: Env, _ctx: unknown, d: Daemo
   if (portal.agent_id !== d.agentId) return err('forbidden', 403)
 
   const now = Date.now()
-  await env.DB
-    .prepare('UPDATE portals SET status = ?, session_id = ?, started_at = ? WHERE id = ?')
+  const opened = await env.DB
+    .prepare(`UPDATE portals SET status = ?, session_id = ?, started_at = ? WHERE id = ? AND status = 'pending'`)
     .bind('running', portal.id, now, portal.id)
     .run()
+  // The browser closed it since the read above: the daemon ends its tmux session.
+  if (!opened.meta.changes) return json({ ok: true, close_now: true })
 
   return json({ ok: true })
 }
