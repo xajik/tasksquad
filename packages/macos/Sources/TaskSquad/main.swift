@@ -91,7 +91,9 @@ struct TaskSquadApplication: App {
         Settings { SettingsView(control: model, customer: customer) }
         MenuBarExtra {
             MenuBarContent(model: model)
-        } label: { MenuBarLabel(updates: model.updates) }
+        } label: {
+            MenuBarLabel(updates: model.updates, isLive: model.engineRunning || !model.observedAgents.isEmpty)
+        }
     }
 }
 
@@ -125,9 +127,12 @@ extension NSApplication {
 /// The tray icon, with an arrow beside it while an update can be installed.
 private struct MenuBarLabel: View {
     @ObservedObject var updates: UpdateModel
+    let isLive: Bool
+
     var body: some View {
         HStack(spacing: 2) {
-            Image(nsImage: BrandImage.tray)
+            Image(nsImage: isLive ? BrandImage.tray : BrandImage.offlineTray)
+                .accessibilityLabel(isLive ? "TaskSquad live" : "TaskSquad offline")
             if updates.available != nil { Text("↑").accessibilityLabel("Update available") }
         }
     }

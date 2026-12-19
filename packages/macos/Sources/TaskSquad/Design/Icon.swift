@@ -68,13 +68,18 @@ struct BrandLogo: View {
     }
 }
 
-enum BrandImage {
-    /// Menu bar template icon, the same hex art as the Go daemon's tray icon.
-    @MainActor static var tray: NSImage {
-        let image = LucideIcon.load("Brand/tray").copy() as! NSImage
-        image.size = NSSize(width: 18, height: 18); image.isTemplate = true
+@MainActor enum BrandImage {
+    static let tray = LucideIcon.load("Brand/tray")
+    // MenuBarExtra extracts the NSImage, so put the opacity in the template mask.
+    static let offlineTray: NSImage = {
+        let source = tray
+        let image = NSImage(size: source.size, flipped: false) { rect in
+            source.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.5)
+            return true
+        }
+        image.isTemplate = true
         return image
-    }
+    }()
 }
 
 extension Label where Title == Text, Icon == TaskSquad.Icon {
