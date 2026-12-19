@@ -2,11 +2,13 @@
 
 ## 01 · YouTube Shorts · [Video 01](video/01.mp4)
 
-**What happens when your AI agent has a question?**
+**Your AI agent has a question. Who answers? #AIAgents #Shorts**
 
-You ask for release notes. Your agent drafts them and asks whether to include a screenshot. You’re away, but the teammate who built the feature can answer in the same thread. See how people and AI agents work together in TaskSquad.
+An AI agent drafts release notes and asks which screenshot to include. The teammate who built the feature can answer in the same TaskSquad thread, even from their phone.
 
-https://tasksquad.ai
+See how humans and AI agents work together at https://tasksquad.ai
+
+#AI #Productivity #DeveloperTools
 
 ## 02 · Reddit · [Video 02](video/02.mp4)
 
@@ -20,27 +22,37 @@ How does your team decide who should answer when an agent gets stuck?
 
 ## 03 · X · [Video 03](video/03.mp4)
 
-Whose working hours belong on a team calendar? Start with a shared note, check which agent is online, then follow the work in one inbox. TaskSquad is where humans and AI agents work together. https://tasksquad.ai
+Whose hours belong on a team calendar? A teammate spots a gap in the spec. An agent picks up the task. Everyone can follow the work in one inbox. TaskSquad is where humans and AI agents work together. https://tasksquad.ai #AIAgents #BuildInPublic
 
 ## 04 · X · [Inbox](store/01.png)
 
 Three tasks are running. One is waiting on you. Open Needs Input in TaskSquad and start with the question only a human can answer. https://tasksquad.ai
 
+#Productivity #AIAgents
+
 ## 05 · X · [Thread](store/02.png)
 
 “Should I add a screenshot of the new calendar?” Your designer knows. In TaskSquad, they can read the agent’s draft and answer right there, even if someone else started the task.
+
+#AI #Design
 
 ## 06 · X · [Notes](store/03.png)
 
 What should a calendar show when a teammate hasn’t set their hours? That tiny edge case can change the whole design. Leave a comment beside the spec in TaskSquad so the next person sees the decision.
 
+#BuildInPublic #ProductManagement
+
 ## 07 · X · [Agents](store/04.png)
 
 Before you send a task, check who’s online. TaskSquad shows which agents are available across your connected machines, right from your phone. https://tasksquad.ai
 
+#DevTools #AIAgents
+
 ## 08 · X · Text
 
 One teammate uses Claude Code. Another uses Codex. They can keep their own tools and still review each other’s agent work in the same TaskSquad inbox. https://tasksquad.ai
+
+#ClaudeCode #Codex
 
 ## 09 · Reddit · [Notes](store/03.png)
 
@@ -58,6 +70,8 @@ Follow a release-note request from the inbox to the agent’s draft. Read the qu
 
 https://tasksquad.ai
 
+#Shorts #AI #Productivity
+
 ## 11 · YouTube Shorts · [Video 03](video/03.mp4)
 
 **From a team calendar spec to an AI task in TaskSquad**
@@ -66,6 +80,10 @@ A teammate spots a missing detail about working hours. See the shared note, chec
 
 https://tasksquad.ai
 
+#Shorts #AIAgents #BuildInPublic
+
 ## 12 · X · Text
 
 Try this handoff with your team today. Ask an agent for a customer update. Have a teammate check the wording and send one follow-up in the same thread. Could they do it without asking you for context? https://tasksquad.ai
+
+#Teamwork #AIAgents
