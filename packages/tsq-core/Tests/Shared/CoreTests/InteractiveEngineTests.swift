@@ -251,6 +251,47 @@ private actor InteractiveWorker {
         await server.stop()
     }
 
+    func testStoppingTheEngineKeepsARunningTaskOpen() async throws {
+        let tmux = try tmuxConnection()
+        defer { Task { _ = try? await tmux.run(["kill-server"]) } }
+        let worker = InteractiveWorker()
+        await worker.setManual()
+        let (engine, server, home) = try await makeEngine(script: "#!/bin/sh\ntouch \"$PWD/up\"\nsleep 60\n", worker: worker, tmux: tmux, errors: { XCTFail($0) })
+        defer { try? FileManager.default.removeItem(at: home) }
+        try await engine.start()
+        try await wait { FileManager.default.fileExists(atPath: home.appendingPathComponent("up").path) }
+        await engine.stop()
+        let close = await worker.close
+        XCTAssertEqual(close?["status"], .string("detached"), "quitting the daemon must not fail the task")
+        XCTAssertNil(close?["final_text"], "a scrape of the terminal is not a reply")
+        let messages = await worker.imageMessages
+        XCTAssertEqual(messages.map { $0["message"]?.string }, [DaemonEngine.interruptedMessage])
+        let panes = (try? await tmux.panes().count) ?? 0
+        XCTAssertEqual(panes, 0)
+        await server.stop()
+    }
+
+    func testStoppingTheEngineWhileWaitingForAReplyKeepsTheTaskOpenQuietly() async throws {
+        let tmux = try tmuxConnection()
+        defer { Task { _ = try? await tmux.run(["kill-server"]) } }
+        let script = Self.claudeHookPrelude + """
+        curl -s -H "Authorization: Bearer $TSQ_HOOK_TOKEN" -X POST "$url" -H 'Content-Type: application/json' --data-binary '{"session_id":"cli-1","stop_reason":"end_turn","last_assistant_message":"which file?"}' >/dev/null
+        sleep 60
+        """
+        let worker = InteractiveWorker()
+        await worker.setManual()
+        let (engine, server, home) = try await makeEngine(script: script, worker: worker, tmux: tmux, errors: { XCTFail($0) })
+        defer { try? FileManager.default.removeItem(at: home) }
+        try await engine.start()
+        try await wait { await engine.snapshots().first?.mode == .waitingInput }
+        await engine.stop()
+        let close = await worker.close
+        XCTAssertEqual(close?["status"], .string("detached"))
+        let messages = await worker.imageMessages
+        XCTAssertTrue(messages.isEmpty, "the agent's question is already the last message")
+        await server.stop()
+    }
+
     func testResumedTaskReopensTheCLISessionWithOnlyTheNewReply() async throws {
         let tmux = try tmuxConnection()
         defer { Task { _ = try? await tmux.run(["kill-server"]) } }

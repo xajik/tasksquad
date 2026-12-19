@@ -49,6 +49,8 @@ public actor DaemonEngine {
         /// Set with a `.detached` result: the resumed spawn never got going, so the
         /// server should drop the provider session and replay the thread next time.
         var detachResumeFailed = false
+        /// A graph step: the graph retries it itself, so it is never left waiting for a reply.
+        var isGraphTask = false
         /// A pipe provider (Pi) reported a finished turn; its exit posts the reply and detaches.
         var pipeTurnEnded = false
         var pipeTurnTranscript = ""
@@ -435,6 +437,7 @@ public actor DaemonEngine {
             agents[agentID]?.typedSkills = []
             agents[agentID]?.stderrTail = Data()
             agents[agentID]?.detachResumeFailed = false
+            agents[agentID]?.isGraphTask = task["graph"] != nil
             agents[agentID]?.pipeTurnEnded = false
             agents[agentID]?.pipeTurnTranscript = ""
             agents[agentID]?.lastActivityAt = Date()
@@ -715,6 +718,13 @@ public actor DaemonEngine {
             await detach(agentID: agentID, generation: generation)
             return
         }
+        // Quitting or restarting the daemon (an update, macOS "Quit & Reopen") is not the
+        // task's failure: keep it open. Only a user's Stop or a server cancel ends it.
+        if status == .cancelled, stopping, let agent = agents[agentID], agent.completionOverride == nil, !agent.isGraphTask,
+           !agent.state.sessionID.isEmpty, agent.state.mode == .running || agent.state.mode == .waitingInput {
+            await detach(agentID: agentID, generation: generation, daemonStopped: true)
+            return
+        }
         let wasLearning = agents[agentID]?.state.mode == .learning
         guard agents[agentID]?.state.beginCompletion(generation: generation) == true, let agent = agents[agentID] else {
             try? agents[agentID]?.state.transition(.spawnFailed)
@@ -780,17 +790,27 @@ public actor DaemonEngine {
     /// the task. No reply is posted and the task is not failed; the server keeps
     /// it open and the next spawn resumes the reported CLI session, or replays
     /// the thread when resume_failed made the server drop that session.
-    private func detach(agentID: String, generation: UInt64) async {
+    /// daemonStopped: the engine is shutting down. A turn cut off by that says so
+    /// in the thread, since nothing else would tell the user to reply.
+    private func detach(agentID: String, generation: UInt64, daemonStopped: Bool = false) async {
+        let interrupted = daemonStopped && agents[agentID]?.state.mode == .running
         guard agents[agentID]?.state.beginCompletion(generation: generation) == true, let agent = agents[agentID] else { return }
         let agentName = agent.configuration.name
         let resumeFailed = agent.detachResumeFailed
-        let reason = resumeFailed ? "resume_failed" : "exited_waiting_for_input"
+        let reason = daemonStopped ? "daemon_stopped" : resumeFailed ? "resume_failed" : "exited_waiting_for_input"
         Log.info("[\(agentName)] CLI process ended without finishing task \(agent.state.taskID) (\(reason)) — detaching; the next reply re-spawns it")
         Log.event("[\(agentName)] event=detached task_id=\(agent.state.taskID) reason=\(reason)")
         try? await agent.artifacts?.writeEnd("[EVENT] event=detached reason=\(reason)")
         analytics.track("task_detached", ["task_id": .string(agent.state.taskID), "agent_name": .string(agentName),
                                           "provider": .string(agent.provider.rawValue), "reason": .string(reason)])
         let sessionID = agent.state.sessionID
+        if interrupted {
+            do {
+                _ = try await post(agentID: agentID, path: "/daemon/session/message", body: .object([
+                    "session_id": .string(sessionID), "message": .string(Self.interruptedMessage),
+                ]))
+            } catch { fail("[\(agentName)] Interrupted-task message error: \(error.localizedDescription)") }
+        }
         do {
             _ = try await post(agentID: agentID, path: "/daemon/session/close", body: .object([
                 "session_id": .string(sessionID), "agent_id": .string(serverID(agentID)),
@@ -803,9 +823,12 @@ public actor DaemonEngine {
             do { try await uploader.attachLog(sessionID: sessionID, content: log) } catch { Log.warn("[\(agentName)] Upload failed: \(error.localizedDescription)") }
         }
         try? await agent.artifacts?.event(["type": "task_end", "status": CompletionStatus.detached.rawValue, "final_text": ""])
+        if interrupted { await postSessionReport(agentID: agentID, sessionID: sessionID) }
         agents[agentID]?.detachResumeFailed = false
         agents[agentID]?.state.finishCompletion(generation: generation)
     }
+
+    static let interruptedMessage = "TaskSquad was stopped on this machine before this turn finished. Work done so far is kept. Reply to continue once it is running again."
 
     /// Ports Agent.finishPipeTurn (agent/lifecycle.go): a pipe provider that exited
     /// cleanly after reporting its turn posts the reply (waiting_input, or closed by

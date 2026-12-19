@@ -8,6 +8,7 @@ private struct FixtureTokens: TokenProvider {
 private actor WorkerFixture {
     var assigned = false
     var close: JSONValue?
+    var messages: [JSONValue] = []
     var uploaded = Data()
     var baseURL = ""
     var control: String?
@@ -34,6 +35,7 @@ private actor WorkerFixture {
             guard request.headers["x-tsq-agent"] == "fixture-agent", body["task_id"] == .string("fixture-task") else { return .init(status: 400) }
             return .json(.object(["session_id": .string("fixture-session")]))
         case "/daemon/session/close": close = body; return .json(.object(["message_id": .string("fixture-message")]))
+        case "/daemon/session/message": messages.append(body); return .json(.object(["message_id": .string("note")]))
         case "/daemon/r2/presign":
             return .json(.object(["upload_url": .string(baseURL + "/upload"), "key": .string("fixture/full.log"), "dek": .string(key)]))
         case "/upload":
@@ -122,7 +124,7 @@ private actor WorkerFixture {
         try await runScenario(exitCode: 7)
     }
 
-    func testShutdownDrainsOutputAndClosesSessionBeforeReleasingLock() async throws {
+    func testShutdownDrainsOutputAndKeepsTaskOpenBeforeReleasingLock() async throws {
         try await runScenario(exitCode: 0, stopEarly: true)
     }
 
@@ -196,8 +198,12 @@ private actor WorkerFixture {
         let close = await fixture.close, uploaded = await fixture.uploaded
         if control != nil { XCTAssertNil(close); XCTAssertTrue(uploaded.isEmpty) }
         else {
-            XCTAssertEqual(close?["status"], .string(stopEarly ? "cancelled" : (exitCode == 0 ? "closed" : "crashed")))
-            XCTAssertEqual(close?["final_text"], .string("result é猫\nfixture-task"))
+            // Quitting the daemon keeps the task open; stopping one agent ends its task.
+            let interrupted = stopEarly && !cancelOne
+            XCTAssertEqual(close?["status"], .string(interrupted ? "detached" : stopEarly ? "cancelled" : (exitCode == 0 ? "closed" : "crashed")))
+            XCTAssertEqual(close?["final_text"], interrupted ? nil : .string("result é猫\nfixture-task"))
+            let messages = await fixture.messages
+            XCTAssertEqual(messages.map { $0["message"]?.string }, interrupted ? [DaemonEngine.interruptedMessage] : [])
             XCTAssertEqual(try PayloadEncryption.decrypt(uploaded, key: fixture.key), Data("result é猫\nfixture-task".utf8))
         }
         let journal = try String(contentsOf: paths.tasks.appendingPathComponent("fixture-task.jsonl"), encoding: .utf8)
