@@ -593,6 +593,8 @@ export interface Message {
   attachments: MessageAttachment[]
   created_at: number
   scheduled_at: number | null
+  /** User messages: when the agent's CLI session received it; null while it is queued. */
+  delivered_at?: number | null
   /** Only present on permission_request messages. */
   interaction_status?: 'pending' | 'resolved' | null
   interaction_response?: string | null

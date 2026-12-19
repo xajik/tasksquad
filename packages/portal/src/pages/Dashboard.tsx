@@ -13,6 +13,7 @@ import { MessageType } from '../lib/messageTypes'
 import { requestNotificationPermission, notify, STATUS_NOTIF, registerPushToken } from '../lib/notifications'
 import { cn } from '@/lib/utils'
 import { LiveTerminalSection } from '@/components/LiveTerminalSection'
+import { LiveStatusBubble, useLiveStatus } from '@/components/LiveStatus'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -929,9 +930,11 @@ function ActivityRow({ message }: { message: Message }) {
   )
 }
 
-function MessageBubble({ message, agentName, taskId, onDelete, onEdit, onGrade }: {
+function MessageBubble({ message, agentName, taskId, onDelete, onEdit, onGrade, queued }: {
   message: Message;
   agentName?: string;
+  /** A follow-up the agent has not received yet. */
+  queued?: boolean;
   taskId?: string;
   onDelete?: (msgId: string) => void;
   onEdit?: (msg: Message) => void;
@@ -1075,6 +1078,14 @@ function MessageBubble({ message, agentName, taskId, onDelete, onEdit, onGrade }
               <Clock className="h-3 w-3" />
               {scheduledTime}
             </span>
+          </span>
+        )}
+        {queued && !isScheduled && (
+          <span
+            className="text-xs font-semibold uppercase tracking-wide text-muted-foreground border border-border px-1.5 py-0.5 rounded"
+            title="Not delivered to the agent yet"
+          >
+            Queued
           </span>
         )}
         <span className="text-xs text-muted-foreground">{time}</span>
@@ -1406,6 +1417,19 @@ function TaskThread({ teamId, plan, internalUserId }: { teamId: string; plan: 'f
   }, [messages, task?.status, task?.graph?.can_reply])
   const [freeText, setFreeText] = useState(false)
 
+  // Open tasks take follow-ups at any time: while the agent works they are typed into its
+  // session right away (or queued until its turn ends, depending on the CLI). Graph tasks
+  // keep their own reply rules.
+  const taskOpen = !!task && ['pending', 'running', 'waiting_input'].includes(task.status)
+  const canCompose = !!task && (task.graph
+    ? (task.status === 'waiting_input' && task.graph.can_manage) || !!task.graph.can_reply
+    : taskOpen)
+
+  // Live status line from the agent's hooks, shown in place of the reply it is writing.
+  const liveStatus = useLiveStatus(task?.session_id, taskOpen && !task?.graph)
+  const showWorking = !!task && !task.graph && taskOpen &&
+    (task.status === 'running' || (!!liveStatus?.live && !!liveStatus.text))
+
   return (
     <div className="animate-fade-in w-full">
 
@@ -1538,8 +1562,10 @@ function TaskThread({ teamId, plan, internalUserId }: { teamId: string; plan: 'f
             onDelete={deleteScheduledMessage}
             onEdit={editScheduledMessage}
             onGrade={gradeMessage}
+            queued={taskOpen && m.role === 'user' && m.type == null && m.delivered_at === null && (m.scheduled_at == null || m.scheduled_at <= Date.now())}
           />
         ))}
+        {showWorking && <LiveStatusBubble agentName={agentName} text={liveStatus?.text ?? ''} />}
 
       </div>
 
@@ -1613,7 +1639,7 @@ function TaskThread({ teamId, plan, internalUserId }: { teamId: string; plan: 'f
           </div>
           <div className="flex items-center gap-2 px-4 py-2.5 border-t border-primary/10 bg-primary/[0.02]">
             <span className="text-xs text-muted-foreground flex-1">
-              Delete this scheduled reply to send a message now.
+              Sends automatically at the scheduled time.
             </span>
             {task?.status === 'waiting_input' && (
               <Button
@@ -1655,7 +1681,7 @@ function TaskThread({ teamId, plan, internalUserId }: { teamId: string; plan: 'f
         />
       )}
       {/* ── Reply box when agent is waiting for input ── */}
-      {task && !(approvalRequest && !freeText) && ((task.status === 'waiting_input' && (!task.graph || task.graph.can_manage)) || task.graph?.can_reply) && !pendingScheduledReply && !editingMessage && (
+      {task && !(approvalRequest && !freeText) && canCompose && !editingMessage && (
         <div className={cn('border rounded-xl overflow-hidden shadow-sm bg-background', permissionOptions ? 'border-status-warning/35' : 'border-border/60')}>
           <div className={cn('px-4 py-2.5 border-b flex items-center gap-2', permissionOptions ? 'border-status-warning/25' : 'border-border/40')}>
             {permissionOptions ? (
@@ -1665,8 +1691,12 @@ function TaskThread({ teamId, plan, internalUserId }: { teamId: string; plan: 'f
               </>
             ) : (
               <>
-                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Reply</span>
-                <span className="text-xs text-muted-foreground">to {agentName}</span>
+                <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  {task.status === 'waiting_input' || task.graph ? 'Reply' : 'Follow-up'}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  to {agentName}{task.status !== 'waiting_input' && !task.graph ? ' · delivered while it works' : ''}
+                </span>
               </>
             )}
           </div>
@@ -1697,7 +1727,9 @@ function TaskThread({ teamId, plan, internalUserId }: { teamId: string; plan: 'f
               onDrop={task.graph?.can_reply ? undefined : replyAttach.onDrop}
               onDragOver={task.graph?.can_reply ? undefined : replyAttach.onDragOver}
               onPaste={task.graph?.can_reply ? undefined : replyAttach.onPaste}
-              placeholder="Write your reply… (drag, paste, or attach up to 3 images)"
+              placeholder={task.status === 'waiting_input' || task.graph
+                ? 'Write your reply… (drag, paste, or attach up to 3 images)'
+                : 'Send a follow-up — add context, correct course, or ask for more…'}
               rows={4}
               className="border-0 rounded-none resize-none focus-visible:ring-0 text-sm px-4 py-3 bg-transparent"
             />
