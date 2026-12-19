@@ -49,7 +49,7 @@ describe('graph scheduling and maintenance', () => {
 
   it('passes active milestone IDs from periodic goal review to the decomposer for retirement', async () => {
     const { g, agent } = await fixture(false)
-    const milestone = nodeStatements(db, g, 'milestone', { title: 'Obsolete', description: '', body: '' }, null)
+    const milestone = nodeStatements(db, g, 'milestone', { title: 'Obsolete', description: 'Work the goal no longer needs', body: '' }, null)
     await db.batch([
       ...milestone.statements,
       sql(db, "UPDATE graphs SET status='running' WHERE id=?", g.id),
