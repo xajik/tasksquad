@@ -141,9 +141,19 @@ struct CustomerGraph: View {
                 case .inbox:
                     runExplanation(graph)
                     proposals(graph)
-                    placeholder
-                default:
-                    placeholder
+                    CustomerGraphWork(model: model, ui: ui, graphs: graphs, graph: graph, activity: false, since: since)
+                case .activity:
+                    CustomerGraphWork(model: model, ui: ui, graphs: graphs, graph: graph, activity: true, since: since)
+                case .candidates:
+                    GraphCandidatesPanel(graph: graph, inspect: inspect, openTask: model.openTask)
+                case .goals:
+                    GraphGoalsPanel(model: model, graph: graph, observations: graph.observedResultIDs, now: now, inspect: inspect)
+                case .stale:
+                    GraphStalePanel(graph: graph, now: now, openTask: model.openTask)
+                case .deactivated:
+                    GraphDeactivatedPanel(graph: graph, inspect: inspect)
+                case .statistics:
+                    GraphStatisticsPanel(model: model, graphs: graphs, graph: graph, since: since, now: now)
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -152,12 +162,6 @@ struct CustomerGraph: View {
             // ⌘K jumps to the graph search, as on the web.
             Button("Search Graph") { viewName = GraphKit.View.home.rawValue; searchFocused = true }
                 .keyboardShortcut("k", modifiers: .command).hidden()
-        }
-    }
-
-    private var placeholder: some View {
-        EmptyState(icon: .network, title: view.title, message: "This view is available on the web.") {
-            Button("Open in Web") { model.openInBrowser() }
         }
     }
 
@@ -369,7 +373,7 @@ struct GraphMetricTile: View {
             Text(value).font(.title2.weight(.semibold).monospacedDigit())
             if let detail { Text(detail).font(Theme.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.radius))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.border))
         .accessibilityElement(children: .combine)

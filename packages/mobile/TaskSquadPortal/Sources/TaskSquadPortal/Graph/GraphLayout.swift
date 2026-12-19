@@ -67,7 +67,7 @@ public struct GraphLayout: Equatable, Sendable {
     }
 
     /// JavaScript's default `localeCompare` order, used for every id tie-break in the layout.
-    static func localeLess(_ a: String, _ b: String) -> Bool {
+    public static func localeLess(_ a: String, _ b: String) -> Bool {
         a.compare(b, options: [], range: nil, locale: Locale(identifier: "en_US")) == .orderedAscending
     }
 

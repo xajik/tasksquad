@@ -66,7 +66,7 @@ struct CustomerGraphInspector: View {
         if let tags = node.tags, !tags.isEmpty {
             FlowRow(spacing: 4) { ForEach(tags, id: \.self) { Badge($0) } }
         }
-        ForEach(Array((graph.evidence ?? []).filter { $0.nodeID == node.id }.enumerated()), id: \.offset) { _, e in
+        ForEach(Array(graph.evidence.filter { $0.nodeID == node.id }.enumerated()), id: \.offset) { _, e in
             Text("\(e.predicate): \(e.value) · source \(e.resourceID)").font(Theme.caption).textSelection(.enabled)
         }
         if model.isMaintainer {
@@ -166,7 +166,7 @@ struct CustomerGraphInspector: View {
                     }.accessibilityLabel("Attach resource to node").disabled(graphs.busy)
                 }
                 if let node {
-                    ForEach((graph.resourceLinks ?? []).filter { $0.nodeID == node.id }, id: \.resourceID) { link in
+                    ForEach(graph.resourceLinks.filter { $0.nodeID == node.id }, id: \.resourceID) { link in
                         Text("Attached: " + (graph.resources.first { $0.id == link.resourceID }?.title ?? link.resourceID)).font(Theme.caption)
                     }
                 }
