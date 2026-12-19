@@ -43,6 +43,8 @@ public protocol LocalHTTPListener: Sendable {
 
 public protocol WebSocketConnection: Sendable {
     func send(_ data: Data) async throws
+    /// Sends a text frame (the relay reads daemon text frames as JSON control messages).
+    func sendText(_ text: String) async throws
     /// The next message's bytes (text frames as UTF-8); throws once closed.
     func receive() async throws -> Data
     /// Normal closure.

@@ -546,6 +546,14 @@ private actor InteractiveWorker {
         blocked.httpMethod = "POST"
         blocked.setValue("Bearer " + (try LocalHookAuth.read(port: blocked.url!.port!, paths: .init(home: home))), forHTTPHeaderField: "Authorization")
         _ = try await URLSession.shared.data(for: blocked)
+        // Lifecycle hooks become the inbox's live status line, sent as relay text frames.
+        var event = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/hooks/event?agent=fixture-agent&task_id=fixture-task")!)
+        event.httpMethod = "POST"
+        event.setValue(blocked.value(forHTTPHeaderField: "Authorization"), forHTTPHeaderField: "Authorization")
+        event.httpBody = Data(#"{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"/repo/README.md"}}"#.utf8)
+        _ = try await URLSession.shared.data(for: event)
+        try await wait { relay.texts.contains(#"{"t":"status","text":"Reading README.md"}"#) }
+        XCTAssertFalse(String(decoding: relay.bytes, as: UTF8.self).contains("Reading README.md"), "status stays out of the PTY stream")
         relay.send(#"{"t":"i","d":"\#(Data("late\r".utf8).base64EncodedString())"}"#)
         try await wait { String(decoding: relay.bytes, as: UTF8.self).contains("second:late") }
         XCTAssertFalse(String(decoding: relay.bytes, as: UTF8.self).contains("second:early"))

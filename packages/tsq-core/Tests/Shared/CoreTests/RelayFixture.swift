@@ -3,13 +3,14 @@ import Foundation
 
 /// A TerminalRelay Durable Object double: accepts the daemon's WebSocket on
 /// /terminal/<session>, records its headers and binary frames, and can push
-/// browser frames back. Plain POSIX sockets and RFC 6455 framing, so the same
+/// browser frames back. Text frames (status lines) are kept apart from the PTY bytes. Plain POSIX sockets and RFC 6455 framing, so the same
 /// fixture runs on macOS and Linux.
 final class RelayFixture: @unchecked Sendable {
     private let lock = NSLock()
     private let listenFD: Int32
     private var clients: [Int32] = []
     private var received = Data()
+    private var receivedText: [String] = []
     private var headers: [String: String] = [:]
     private var stopped = false
     let port: UInt16
@@ -38,6 +39,8 @@ final class RelayFixture: @unchecked Sendable {
     #endif
 
     var bytes: Data { lock.withLock { received } }
+    /// Text frames from the daemon (status lines), in arrival order.
+    var texts: [String] { lock.withLock { receivedText } }
     var connectionCount: Int { lock.withLock { clients.count } }
     /// Headers of the (latest) upgrade request.
     var firstHeaders: [String: String] { lock.withLock { headers } }
@@ -91,6 +94,7 @@ final class RelayFixture: @unchecked Sendable {
             let (opcode, payload, consumed) = Self.parse(buffer)
             buffer = Data(buffer.dropFirst(consumed))
             switch opcode {
+            case 0x1: lock.withLock { receivedText.append(String(decoding: payload, as: UTF8.self)) }
             case 0x2: lock.withLock { received.append(payload) }
             case 0x9: Self.writeAll(fd, Self.frame(opcode: 0xA, payload: payload))
             case 0x8: Self.writeAll(fd, Self.frame(opcode: 0x8, payload: payload.prefix(2))); return

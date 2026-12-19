@@ -102,6 +102,7 @@ final class URLSessionWebSocket: NSObject, WebSocketConnection, URLSessionWebSoc
     }
 
     func send(_ data: Data) async throws { try await connected().send(.data(data)) }
+    func sendText(_ text: String) async throws { try await connected().send(.string(text)) }
 
     func receive() async throws -> Data {
         switch try await connected().receive() {

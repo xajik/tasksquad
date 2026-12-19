@@ -40,6 +40,12 @@ public actor DaemonEngine {
         /// Live terminal relay for the web/iOS task view (Go: Agent.relayConn).
         var relay: (any WebSocketConnection)?
         var relayInput: Task<Void, Never>?
+        /// Live status line sent to the relay from lifecycle hooks, at most every
+        /// LiveStatus.minInterval; the latest line wins (Go: Agent.status*).
+        var statusSent = ""
+        var statusNext = ""
+        var statusAt: ContinuousClock.Instant?
+        var statusFlush: Task<Void, Never>?
         /// Set with a `.detached` result: the resumed spawn never got going, so the
         /// server should drop the provider session and replay the thread next time.
         var detachResumeFailed = false
@@ -660,6 +666,8 @@ public actor DaemonEngine {
     }
 
     private func closeRelay(_ agentID: String) {
+        agents[agentID]?.statusFlush?.cancel(); agents[agentID]?.statusFlush = nil
+        agents[agentID]?.statusSent = ""; agents[agentID]?.statusNext = ""; agents[agentID]?.statusAt = nil
         agents[agentID]?.relayInput?.cancel(); agents[agentID]?.relayInput = nil
         agents[agentID]?.relay?.close(); agents[agentID]?.relay = nil
     }
@@ -1249,8 +1257,35 @@ public actor DaemonEngine {
             let lifecycle = lifecycles[key] ?? SessionLifecycle()
             lifecycles[key] = lifecycle
             lifecycle.hook(body, now: Date())
+            if let text = LiveStatus.describe(body) { publishStatus(agentID: runtime, text: text) }
         }
         return .json(.object([:]))
+    }
+
+    /// Sends the inbox's live status line to the session's relay, throttled so a
+    /// burst of tool calls sends only its latest line (Go: Agent.PublishStatus).
+    func publishStatus(agentID: String, text: String) {
+        guard let agent = agents[agentID], agent.relay != nil else { return }
+        if text == agent.statusSent, agent.statusFlush == nil { return }
+        agents[agentID]?.statusNext = text
+        guard agent.statusFlush == nil else { return }
+        let wait = agent.statusAt.map { LiveStatus.minInterval - (ContinuousClock.now - $0) } ?? .zero
+        agents[agentID]?.statusFlush = Task { [weak self] in
+            if wait > .zero { try? await Task.sleep(for: wait) }
+            guard !Task.isCancelled else { return }
+            await self?.flushStatus(agentID: agentID)
+        }
+    }
+
+    private func flushStatus(agentID: String) async {
+        agents[agentID]?.statusFlush = nil
+        guard let agent = agents[agentID], let relay = agent.relay, agent.statusNext != agent.statusSent else { return }
+        let text = agent.statusNext
+        // Claimed before the send so a hook arriving meanwhile schedules its own flush.
+        agents[agentID]?.statusSent = text
+        agents[agentID]?.statusAt = .now
+        do { try await relay.sendText(LiveStatus.frame(text)) }
+        catch { Log.debug("[\(agent.configuration.name)] status frame not sent: \(error.localizedDescription)") }
     }
 
     /// Removes every collector for the agent, returning the task's (Go: metrics.Take).

@@ -57,6 +57,7 @@ final class URLSessionWebSocket: WebSocketConnection {
     private let task: URLSessionWebSocketTask
     init(task: URLSessionWebSocketTask) { self.task = task }
     func send(_ data: Data) async throws { try await task.send(.data(data)) }
+    func sendText(_ text: String) async throws { try await task.send(.string(text)) }
     func receive() async throws -> Data {
         switch try await task.receive() {
         case .string(let text): Data(text.utf8)
