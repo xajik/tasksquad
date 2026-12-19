@@ -211,6 +211,13 @@ private actor WorkspaceTransport: HTTPTransport {
         try render(window(model), name: "customer-inbox-dark", appearance: .darkAqua)
         let request = CustomerEditorRequest(title: "New Task", fields: CustomerField.fields(for: .inbox), attachments: true) { _, _ in false }
         try render(CustomerEditor(model: model, request: request), name: "customer-compose", appearance: .aqua)
+        let working = VStack(spacing: 12) {
+            CustomerLiveStatusBubble(agentName: "Builder", text: "Editing CustomerTaskDetail.swift")
+            CustomerLiveStatusBubble(agentName: "Builder", text: "")
+            CustomerLiveStatusBubble(agentName: "Builder", text: String(repeating: "Running a very long command description ", count: 6))
+        }.padding(20).frame(width: 640)
+        try render(working, name: "customer-live-status", appearance: .aqua, size: NSSize(width: 640, height: 260))
+        try render(working, name: "customer-live-status-dark", appearance: .darkAqua, size: NSSize(width: 640, height: 260))
     }
 
     func testEveryLucideIconAndBrandImageLoadsAsTemplate() {

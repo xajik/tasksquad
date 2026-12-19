@@ -18,6 +18,10 @@ final class CustomerSessionTests: XCTestCase {
         let local = CustomerAPI(baseURL: URL(string: "http://127.0.0.1:18743")!) { _ in "t" }
         XCTAssertEqual(try local.terminalSocketURL(sessionID: "s", ticket: "k", replay: false).scheme, "ws")
     }
+    func testStatusSocketAsksTheRelayForStatusFramesOnly() throws {
+        let api = CustomerAPI(baseURL: URL(string: "https://api.example.test")!) { _ in "t" }
+        XCTAssertEqual(try api.statusSocketURL(sessionID: "s1", ticket: "tk").absoluteString, "wss://api.example.test/terminal/s1?mode=status&ticket=tk")
+    }
     func testAuthorizationExchangeSendsNoBearerToken() async throws {
         let transport = RecordingTransport()
         let api = CustomerAPI(baseURL: URL(string: "https://api.example.test")!) { _ in XCTFail("token requested"); return "" }

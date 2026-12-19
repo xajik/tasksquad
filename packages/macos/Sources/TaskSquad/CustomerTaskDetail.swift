@@ -24,9 +24,22 @@ struct CustomerTaskDetail: View {
     @State private var supervisorPort = "7374"
     @State private var dropTargeted = false
     @FocusState private var replyFocused: Bool
+    /// The agent's live status line from its CLI hooks, streamed over the terminal relay.
+    @State private var liveLine: PortalLiveStatus.Line?
     private var shownMessages: [CustomerRecord] { supervisorOnly ? model.messages.filter { $0.text("role") == "supervisor" } : model.messages }
     private var replyDraft: WorkspaceDraftScope { model.workspace.draftScope("reply." + record.id) }
     private var active: Bool { !["done", "failed"].contains(record.status) }
+    /// Open for follow-ups; graph tasks keep their own reply rules (web: Dashboard taskOpen).
+    private var liveStatusSession: String? {
+        guard !supervisorOnly, ["pending", "running", "waiting_input"].contains(record.status),
+              record.value["graph"]?.object == nil, !record.text("session_id").isEmpty else { return nil }
+        return record.text("session_id")
+    }
+    /// The status bubble stands in for the reply the agent is still writing.
+    private var showWorking: Bool {
+        guard liveStatusSession != nil else { return false }
+        return record.status == "running" || (liveLine?.live == true && liveLine?.text.isEmpty == false)
+    }
     private var pendingReply: CustomerRecord? {
         model.messages.first { $0.text("role") == "user" && $0.number("scheduled_at") > Date().timeIntervalSince1970 * 1000 && $0.text("sender_id") == model.profile?.id }
     }
@@ -52,6 +65,9 @@ struct CustomerTaskDetail: View {
                         ForEach(shownMessages) { message in
                             messageView(message).transition(arrival)
                         }
+                        if showWorking {
+                            CustomerLiveStatusBubble(agentName: model.agentName(record.text("agent_id")), text: liveLine?.text ?? "").transition(arrival)
+                        }
                         if shownMessages.isEmpty {
                             Text(supervisorOnly ? "No supervisor reports yet." : "No messages yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                         }
@@ -59,6 +75,7 @@ struct CustomerTaskDetail: View {
                     }
                     .padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 860).frame(maxWidth: .infinity)
                     .animation(reduceMotion ? nil : .easeOut(duration: Theme.motionBase), value: shownMessages.map(\.id))
+                    .animation(reduceMotion ? nil : .easeOut(duration: Theme.motionBase), value: showWorking)
                 }
                 // Messages fade out under the header and the floating reply bar.
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -71,10 +88,20 @@ struct CustomerTaskDetail: View {
                     geometry.contentOffset.y + geometry.contentInsets.top + geometry.containerSize.height >= geometry.contentSize.height - 48
                 } action: { _, value in atLatest = value }
                 .onChange(of: shownMessages.count) { if atLatest { scrollToLatest(reader) } }
+                .onChange(of: showWorking) { if atLatest { scrollToLatest(reader) } }
                 .safeAreaBar(edge: .top, spacing: 0) { header }
                 .safeAreaBar(edge: .bottom, spacing: 0) { bottomBar(reader) }
         }
         .onChange(of: ui.replyFocus) { replyFocused = true }
+        .task(id: liveStatusSession) { await followLiveStatus() }
+    }
+    private func followLiveStatus() async {
+        liveLine = nil
+        guard let session = liveStatusSession, let api = try? model.api() else { return }
+        let status = api.liveStatus(sessionID: session)
+        let follow = Task { for await line in status.$line.values { liveLine = line } }
+        defer { follow.cancel() }
+        await status.run()
     }
     /// DESIGN.md §10 fade-in: content arriving rises 8pt as it fades in.
     private var arrival: AnyTransition { reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)) }
@@ -319,6 +346,33 @@ struct CustomerTaskDetail: View {
             let response = try await NativeHTTPTransport().send(request)
             try response.requireSuccess(); await model.refresh()
         } catch { model.error = "Could not trigger the local supervisor: " + error.localizedDescription }
+    }
+}
+
+/// Who is working and on what, in place of the reply the agent is still writing
+/// (web: LiveStatusBubble).
+struct CustomerLiveStatusBubble: View {
+    let agentName: String
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        HStack(spacing: 8) {
+            Icon(.bot, size: 14).foregroundStyle(.secondary)
+                .frame(width: 26, height: 26).background(Theme.muted, in: Circle())
+            Text(agentName.isEmpty ? "Agent" : agentName).font(Theme.body.weight(.semibold))
+            ProgressView().controlSize(.small)
+            Text(text.isEmpty ? "Working…" : text).font(Theme.callout).foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.tail).help(text)
+                .contentTransition(.opacity)
+                .animation(reduceMotion ? nil : .easeOut(duration: Theme.motionFast), value: text)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(agentName.isEmpty ? "Agent" : agentName) is working: \(text.isEmpty ? "Working" : text)")
+        .accessibilityAddTraits(.updatesFrequently)
+        .accessibilityIdentifier("live-status")
     }
 }
 

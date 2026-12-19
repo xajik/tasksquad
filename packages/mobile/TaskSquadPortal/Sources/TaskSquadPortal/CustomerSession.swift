@@ -13,16 +13,37 @@ public extension CustomerAPI {
     /// connection attempt, so reconnects never reuse a credential.
     @MainActor func terminalSession(sessionID: String) -> PortalTerminalSession {
         PortalTerminalSession(sessionID: sessionID, ticketProvider: { id in
-            let value = try await request(["terminal", "ticket"], method: "POST", body: .object(["session_id": .string(id)]))
-            guard let ticket = value["ticket"]?.string else { throw URLError(.badServerResponse) }
-            return ticket
+            try await terminalTicket(sessionID: id)
         }, socketURLProvider: { id, ticket, replay in
             try terminalSocketURL(sessionID: id, ticket: ticket, replay: replay)
         })
     }
 
+    /// The agent's live status line for a task session (status-only relay socket).
+    @MainActor func liveStatus(sessionID: String) -> PortalLiveStatus {
+        PortalLiveStatus(sessionID: sessionID, ticketProvider: { id in
+            try await terminalTicket(sessionID: id)
+        }, socketURLProvider: { id, ticket in
+            try statusSocketURL(sessionID: id, ticket: ticket)
+        })
+    }
+
+    func terminalTicket(sessionID: String) async throws -> String {
+        let value = try await request(["terminal", "ticket"], method: "POST", body: .object(["session_id": .string(sessionID)]))
+        guard let ticket = value["ticket"]?.string else { throw URLError(.badServerResponse) }
+        return ticket
+    }
+
     func terminalSocketURL(sessionID: String, ticket: String, replay: Bool) throws -> URL {
-        var parts = URLComponents(url: try url(["terminal", sessionID], query: ["ticket": ticket, "replay": replay ? "1" : "0"]), resolvingAgainstBaseURL: false)!
+        try socketURL(sessionID: sessionID, query: ["ticket": ticket, "replay": replay ? "1" : "0"])
+    }
+
+    func statusSocketURL(sessionID: String, ticket: String) throws -> URL {
+        try socketURL(sessionID: sessionID, query: ["ticket": ticket, "mode": "status"])
+    }
+
+    private func socketURL(sessionID: String, query: [String: String]) throws -> URL {
+        var parts = URLComponents(url: try url(["terminal", sessionID], query: query), resolvingAgainstBaseURL: false)!
         parts.scheme = parts.scheme == "https" ? "wss" : "ws"
         guard let result = parts.url else { throw URLError(.badURL) }
         return result
