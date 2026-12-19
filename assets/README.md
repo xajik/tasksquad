@@ -28,3 +28,7 @@ The captures follow Apple's [asset best practices](https://developer.apple.com/a
 ## Additional compact iPad check
 
 The iPad mini (A20 Pro) kept the task reply accessible while rotating from portrait to landscape and back. On this simulator, the foreground window changed from 756 to 1158 points wide and returned to 756. The selected conversation remained open. This checks a regular iPad changing layout across widths; the iPad Pro gallery shows its portrait window.
+
+## macOS product page and TestFlight
+
+The Mac gallery and TestFlight handoff are prepared separately from iOS. See [Mac screenshots](screenshots/macOS/en-US/README.md), [Mac TestFlight checklist](review/macos-testflight.md), and [Mac English metadata](metadata/mac/en-US/). The gallery contains five 2880 × 1800 dark appearance PNGs in upload order. Confirm the Mac display slot in App Store Connect before upload. The checklist leaves the archive build number to be confirmed from the signed build.
