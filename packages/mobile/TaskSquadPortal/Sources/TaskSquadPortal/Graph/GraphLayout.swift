@@ -272,12 +272,14 @@ public struct GraphLayout: Equatable, Sendable {
             let points = [GraphPoint(x: sourceX, y: start.y)] + simplified + [GraphPoint(x: targetX, y: end.y)]
             var label: GraphBox?
             if !edge.lineage {
-                let segments = (1..<points.count).map { (a: points[$0 - 1], b: points[$0]) }
-                    .filter { $0.a.y == $0.b.y && abs($0.a.x - $0.b.x) >= 112 }
-                    .enumerated().sorted { l, r in
-                        let x = abs(l.element.a.x - l.element.b.x), y = abs(r.element.a.x - r.element.b.x)
-                        return x != y ? x > y : l.offset < r.offset
-                    }.map(\.element)
+                // Longest horizontal run first, earliest on a tie. Typed steps: as one
+                // chain this exceeds the type-checker's time limit on CI machines.
+                var segments: [(a: GraphPoint, b: GraphPoint, length: Double, index: Int)] = []
+                for i in 1..<points.count where points[i - 1].y == points[i].y {
+                    let length: Double = abs(points[i - 1].x - points[i].x)
+                    if length >= 112 { segments.append((a: points[i - 1], b: points[i], length: length, index: i)) }
+                }
+                segments.sort { l, r in l.length != r.length ? l.length > r.length : l.index < r.index }
                 for segment in segments {
                     let candidate = GraphBox(x: (segment.a.x + segment.b.x) / 2 - 50, y: segment.a.y - 11, width: 100, height: 22)
                     let hitsBox = (obstacleBoxes + labels).contains { intersects(expanded(candidate, 6), $0) }
