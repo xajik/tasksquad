@@ -14,4 +14,8 @@ fi
 export BUNDLE_PATH="$PWD/.build/bundle"
 export BUNDLE_FROZEN=true FASTLANE_OPT_OUT=1 FASTLANE_SKIP_UPDATE_CHECK=1
 bundle check >/dev/null 2>&1 || bundle install
-exec bundle exec fastlane ios "$@"
+platform=ios
+case "${1:-}" in
+  ios|mac) platform="$1"; shift ;;
+esac
+exec bundle exec fastlane "$platform" "$@"

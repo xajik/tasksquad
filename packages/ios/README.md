@@ -37,7 +37,7 @@ A successful fixture run qualifies simulator layout, client flows and protocols.
 
 The app uses the light/dark color tokens, six-point control radius and Lucide assets from the root `DESIGN.md`. `make icons` converts the macOS SVG sources into iOS PDF template assets and the existing brand into an app icon. Native navigation, menus, form controls, SF symbols within system-provided controls, and Dynamic Type spacing remain platform conventions. These deliberate deviations preserve keyboard behavior, accessibility and 44-point touch targets rather than imposing web sizing.
 
-## iOS releases with Fastlane
+## App Store releases with Fastlane
 
 Run from `packages/ios` with Ruby 3.4, Bundler 2.6, XcodeGen, Xcode with the Metal toolchain, and the signing team configured in Xcode. The launcher installs the locked gems under `.build/bundle`. It uses Homebrew Ruby if macOS system Ruby is active.
 
@@ -55,4 +55,13 @@ To upload a verified build to TestFlight, set `ASC_API_KEY_PATH` to the absolute
 ./scripts/fastlane beta
 ```
 
-Only the beta lane uploads. It checks the local IPA again and returns after upload. Check processing in App Store Connect before assigning testers. Tester distribution, App Review submission and public release remain separate steps.
+To release iOS and Mac together, build and upload both with the same version and build number:
+
+```sh
+./scripts/fastlane store_package
+./scripts/fastlane store_beta
+```
+
+`store_beta` verifies both builds before it uploads either one. If the Mac upload fails after the iOS upload succeeds, run `./scripts/fastlane mac beta` instead of repeating `store_beta`, because App Store Connect rejects a build number it already has. Lanes run for iOS unless the first argument is `mac`. See `MAC_STORE.md` for the Mac edition.
+
+Only the beta lanes upload. Each checks the local build again and returns after upload. Check processing in App Store Connect before assigning testers. Tester distribution, App Review submission and public release remain separate steps.

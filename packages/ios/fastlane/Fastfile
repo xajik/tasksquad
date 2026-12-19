@@ -8,21 +8,88 @@ output = File.join(root, ".build", "fastlane")
 identifier = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
 team = CredentialsManager::AppfileConfig.try_fetch_value(:team_id)
 
-platform :mac do
-  desc "Archive and export the sandboxed Mac workspace for App Store Connect"
-  lane :package do
-    dir = File.join(root, ".build", "StoreMac")
-    archive = File.join(dir, "TaskSquad.xcarchive")
-    Dir.chdir(root) do
-      sh("xcodegen", "generate", "--spec", "mac-store.yml")
-      sh("xcodebuild", "-project", "TaskSquadStore.xcodeproj", "-scheme", "TaskSquad",
-         "-destination", "generic/platform=macOS,variant=Mac Catalyst", "-configuration", "Release",
-         "-derivedDataPath", dir, "-archivePath", archive, "-skipPackagePluginValidation",
-         "-allowProvisioningUpdates", "DEVELOPMENT_TEAM=#{team}", "archive")
-      sh("xcodebuild", "-exportArchive", "-archivePath", archive, "-exportPath", File.join(dir, "export"),
-         "-exportOptionsPlist", "MacExport.plist", "-allowProvisioningUpdates")
-      sh("pkgutil", "--check-signature", File.join(dir, "export", "TaskSquad.pkg"))
+mac_output = File.join(root, ".build", "StoreMac")
+
+# Both stores share the bundle ID, version and build number in project.yml.
+check_app = lambda do |app, info|
+  sh("codesign", "--verify", "--deep", "--strict", app)
+  signature = sh("codesign", "-dvv", app, log: false)
+  UI.user_error!("Expected Apple Distribution for #{team}") unless
+    signature.include?("Authority=Apple Distribution:") && signature.lines.map(&:strip).include?("TeamIdentifier=#{team}")
+  settings = YAML.load_file(File.join(root, "project.yml")).fetch("settings").fetch("base")
+  expected = {
+    "CFBundleIdentifier" => identifier,
+    "CFBundleShortVersionString" => settings.fetch("MARKETING_VERSION"),
+    "CFBundleVersion" => settings.fetch("CURRENT_PROJECT_VERSION")
+  }
+  expected.each do |key, value|
+    actual = sh("plutil", "-extract", key, "raw", info, log: false).strip
+    UI.user_error!("#{key} is #{actual}, expected #{value}") unless actual == value.to_s
+  end
+end
+
+upload = lambda do |build|
+  upload_to_testflight(
+    app_identifier: identifier,
+    api_key_path: File.expand_path(ENV.fetch("ASC_API_KEY_PATH"), root),
+    skip_submission: true,
+    skip_waiting_for_build_processing: true,
+    **build
+  )
+end
+
+# The mac_* lanes sit outside the platform blocks so that both platforms can call them.
+private_lane :mac_package do
+  archive = File.join(mac_output, "TaskSquad.xcarchive")
+  export = File.join(mac_output, "export")
+  Dir.chdir(root) do
+    sh("xcodegen", "generate", "--spec", "mac-store.yml")
+    sh("xcodebuild", "-project", "TaskSquadStore.xcodeproj", "-scheme", "StoreWorkspace",
+       "-destination", "generic/platform=macOS,variant=Mac Catalyst", "-configuration", "Release",
+       "-derivedDataPath", mac_output, "-archivePath", archive, "-skipPackagePluginValidation",
+       "-allowProvisioningUpdates", "DEVELOPMENT_TEAM=#{team}", "archive")
+    sh("xcodebuild", "-exportArchive", "-archivePath", archive, "-exportPath", export,
+       "-exportOptionsPlist", "MacExport.plist", "-allowProvisioningUpdates")
+  end
+  mac_verify
+end
+
+private_lane :mac_verify do |options|
+  pkg = File.expand_path(options[:pkg] || File.join(mac_output, "export", "TaskSquad.pkg"), root)
+  UI.user_error!("Missing #{pkg}. Run the mac package lane first.") unless File.file?(pkg)
+  installer = sh("pkgutil", "--check-signature", pkg, log: false)
+  UI.user_error!("Expected a Mac installer signature for #{team}") unless
+    installer.match?(/1\. (3rd Party Mac Developer Installer|Mac Installer Distribution): .*\(#{team}\)/)
+  Dir.mktmpdir("tasksquad") do |dir|
+    expanded = File.join(dir, "pkg")
+    sh("pkgutil", "--expand-full", pkg, expanded, log: false)
+    app = File.join(expanded, "#{identifier}.pkg", "Payload", "TaskSquad.app")
+    UI.user_error!("No TaskSquad.app in #{pkg}") unless File.directory?(app)
+    check_app.call(app, File.join(app, "Contents", "Info.plist"))
+    entitlements = File.join(dir, "entitlements.plist")
+    sh("codesign", "-d", "--entitlements", entitlements, "--xml", app, log: false)
+    %w[com.apple.security.app-sandbox com.apple.security.network.client].each do |key|
+      enabled = sh("plutil", "-extract", key.gsub(".", "\\."), "raw", entitlements, log: false).strip
+      UI.user_error!("#{key} is not enabled") unless enabled == "true"
     end
+  end
+  pkg
+end
+
+platform :mac do
+  desc "Archive, export and verify the sandboxed Mac app without uploading"
+  lane :package do
+    mac_package
+  end
+
+  desc "Verify the signatures, sandbox, identifier and version of an exported Mac package"
+  lane :verify do |options|
+    mac_verify(options)
+  end
+
+  desc "Upload a verified Mac package to TestFlight without distributing to testers"
+  lane :beta do |options|
+    upload.call(pkg: mac_verify(options), app_platform: "osx")
   end
 end
 
@@ -58,37 +125,30 @@ platform :ios do
   lane :verify do |options|
     ipa = File.expand_path(options[:ipa] || File.join(output, "TaskSquad.ipa"), root)
     UI.user_error!("Missing #{ipa}. Run the package lane first.") unless File.file?(ipa)
-    settings = YAML.load_file(File.join(root, "project.yml")).fetch("settings").fetch("base")
     Dir.mktmpdir("tasksquad") do |dir|
       sh("ditto", "-x", "-k", ipa, dir)
       app = File.join(dir, "Payload", "TaskSquad.app")
-      sh("codesign", "--verify", "--deep", "--strict", app)
-      signature = sh("codesign", "-dvv", app, log: false)
-      UI.user_error!("Expected Apple Distribution for #{team}") unless
-        signature.include?("Authority=Apple Distribution:") && signature.lines.map(&:strip).include?("TeamIdentifier=#{team}")
-      expected = {
-        "CFBundleIdentifier" => identifier,
-        "CFBundleShortVersionString" => settings.fetch("MARKETING_VERSION"),
-        "CFBundleVersion" => settings.fetch("CURRENT_PROJECT_VERSION")
-      }
-      expected.each do |key, value|
-        actual = sh("plutil", "-extract", key, "raw", File.join(app, "Info.plist"), log: false).strip
-        UI.user_error!("#{key} is #{actual}, expected #{value}") unless actual == value.to_s
-      end
+      check_app.call(app, File.join(app, "Info.plist"))
     end
     ipa
   end
 
   desc "Upload a verified IPA to TestFlight without distributing to testers"
   lane :beta do |options|
-    ipa = verify(options)
-    key = ENV.fetch("ASC_API_KEY_PATH")
-    upload_to_testflight(
-      app_identifier: identifier,
-      api_key_path: File.expand_path(key, root),
-      ipa: ipa,
-      skip_submission: true,
-      skip_waiting_for_build_processing: true
-    )
+    upload.call(ipa: verify(options), app_platform: "ios")
+  end
+
+  desc "Archive, export and verify the iOS and Mac builds without uploading"
+  lane :store_package do
+    package
+    mac_package
+  end
+
+  desc "Verify both builds, then upload them to TestFlight without distributing to testers"
+  lane :store_beta do
+    ipa = verify
+    pkg = mac_verify
+    upload.call(ipa: ipa, app_platform: "ios")
+    upload.call(pkg: pkg, app_platform: "osx")
   end
 end

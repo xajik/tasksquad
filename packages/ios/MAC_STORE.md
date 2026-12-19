@@ -2,7 +2,17 @@
 
 The Catalyst workspace shares the iOS app's bundle ID, URL scheme, version and build number. It connects to agents on machines configured separately. The desktop host in packages/macos has its own distribution channel, CLI and updater.
 
-Run `bundle exec fastlane mac package` from packages/ios with Xcode signed in to the team in fastlane/Appfile. The lane generates TaskSquadStore.xcodeproj, archives both architectures and exports .build/StoreMac/export/TaskSquad.pkg. It does not upload. Check DistributionSummary.plist for the Mac Catalyst store profile, sandbox and outbound network access.
+Run these from packages/ios with Xcode signed in to the team in fastlane/Appfile.
+
+```sh
+./scripts/fastlane mac package
+./scripts/fastlane mac verify
+./scripts/fastlane mac beta
+```
+
+The package lane generates TaskSquadStore.xcodeproj, archives both architectures, then exports and verifies .build/StoreMac/export/TaskSquad.pkg. The verify lane checks the installer and app signatures, sandbox, outbound network access, bundle ID, version and build number. Pass `pkg:path/to/TaskSquad.pkg` to verify another export. The beta lane verifies the package again and uploads it. It needs `ASC_API_KEY_PATH`, described in README.md.
+
+To release with iOS, use the combined lanes in README.md. The App Store Connect record for ai.tasksquad.portal must have the macOS platform added before the first Mac upload.
 
 ## Sample workspace
 
