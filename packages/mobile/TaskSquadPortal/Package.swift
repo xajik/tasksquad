@@ -16,7 +16,8 @@ let package = Package(
         .target(name: "TaskSquadPortal", dependencies: ["TaskSquadPortalAPI"]),
         .target(name: "TaskSquadDesign", resources: [.copy("Vectors"), .process("Assets.xcassets")]),
         .target(name: "TaskSquadPortalUI", dependencies: ["TaskSquadPortal", "TaskSquadDesign"]),
-        .testTarget(name: "TaskSquadPortalTests", dependencies: ["TaskSquadPortal", "TaskSquadDesign"]),
+        // Fixtures are read from disk by path (golden files generated from the web portal).
+        .testTarget(name: "TaskSquadPortalTests", dependencies: ["TaskSquadPortal", "TaskSquadDesign"], exclude: ["Fixtures"]),
         .testTarget(name: "TaskSquadPortalUITests", dependencies: ["TaskSquadPortalUI", "TaskSquadPortal", "TaskSquadDesign"]),
     ]
 )
