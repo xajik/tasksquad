@@ -4,6 +4,7 @@ import { json, err } from '../auth.js'
 import type { Env, AuthContext } from '../types.js'
 import { importMasterKey, unwrapDEK, decrypt } from '../crypto.js'
 import { bumpInboxVersion } from '../inbox_version.js'
+import { injectCaveman } from './daemon.js'
 import { TaskStatus, MessageType } from '../statuses.js'
 import {
   isAgentKey,
@@ -37,7 +38,7 @@ export async function list(req: Request, env: Env, _ctx: unknown, auth: AuthCont
   const rows = await env.DB
     .prepare(`
       SELECT m.id, m.task_id, m.sender_id, m.role, m.body, m.type,
-             m.json_payload, m.transcript_key, m.created_at, m.scheduled_at, m.grade,
+             m.json_payload, m.transcript_key, m.created_at, m.scheduled_at, m.grade, m.delivered_at,
              pe.interaction_status, pe.interaction_response
       FROM messages m
       LEFT JOIN (
@@ -257,8 +258,54 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
 
   // Notify the assigned agent that its inbox has a new message.
   await bumpInboxVersion(env, task.agent_id)
+  if (!attachments.length) await pushToLiveSession(env, taskId)
 
   return json({ id, role: 'user', body: text, created_at: now, attachments }, 201)
+}
+
+/**
+ * Hands follow-ups straight to the agent's open CLI session through its terminal
+ * relay, so they are typed in within a second, even mid-turn. Sends every
+ * undelivered follow-up of the task, oldest first: the daemon skips ids it already
+ * typed, so order holds even when an earlier push has not been acked yet. Best
+ * effort: a message counts as delivered only once the daemon acks it, and until
+ * then each heartbeat offers it again. Skipped when any of them carries images,
+ * which the heartbeat path downloads.
+ */
+export async function pushToLiveSession(env: Env, taskId: string): Promise<boolean> {
+  try {
+    const session = await env.DB
+      .prepare(`
+        SELECT s.id AS session_id, t.settings FROM tasks t JOIN sessions s ON s.task_id = t.id
+        WHERE t.id = ? AND t.status IN ('pending', 'running', 'waiting_input') AND s.closed_at IS NULL
+        ORDER BY s.started_at DESC LIMIT 1
+      `)
+      .bind(taskId)
+      .first<{ session_id: string; settings: string | null }>()
+    if (!session) return false
+    const pending = await env.DB
+      .prepare(`
+        SELECT m.id, m.body, EXISTS (SELECT 1 FROM message_attachments a WHERE a.message_id = m.id) AS has_images
+        FROM messages m
+        WHERE m.task_id = ? AND m.role = 'user' AND m.delivered_at IS NULL
+          AND (m.scheduled_at IS NULL OR m.scheduled_at <= ?)
+        ORDER BY m.created_at ASC LIMIT 20
+      `)
+      .bind(taskId, Date.now())
+      .all<{ id: string; body: string; has_images: number }>()
+    if (!pending.results.length || pending.results.some(m => m.has_images)) return false
+    const stub = env.TERMINAL_RELAY.get(env.TERMINAL_RELAY.idFromName(session.session_id))
+    const res = await stub.fetch('https://relay/internal/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: pending.results.map(m => ({ id: m.id, body: injectCaveman(m.body, session.settings) })) }),
+    })
+    const out = await res.json<{ sent?: boolean }>().catch(() => ({} as { sent?: boolean }))
+    return out.sent === true
+  } catch (e) {
+    console.error(`[messages/push] relay push failed for task ${taskId}: ${e}`)
+    return false
+  }
 }
 
 export async function update(req: Request, env: Env, _ctx: unknown, auth: AuthContext): Promise<Response> {

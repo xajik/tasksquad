@@ -19,7 +19,7 @@ function truncate(text: string, maxLen = 80): string {
   return text.slice(0, maxLen) + (text.length > maxLen ? '…' : '')
 }
 
-function injectCaveman(body: string, settings: string | null): string {
+export function injectCaveman(body: string, settings: string | null): string {
   if (!settings) return body
   try {
     const s = JSON.parse(settings)
@@ -81,6 +81,8 @@ const HEARTBEAT_MIN_INTERVAL_MS = 45_000
 // Base poll interval + up to 5 s of random jitter to spread agent traffic.
 const POLL_BASE_MS = 60_000
 const POLL_JITTER_MS = 5_000
+// Most follow-ups handed to a live-input daemon in one heartbeat; the rest go next time.
+const LIVE_REPLY_BATCH = 20
 
 /** Response with Cache-Control + ETag headers for the polling endpoint. */
 function hbJson(data: unknown, version: string, status = 200): Response {
@@ -106,7 +108,7 @@ function hb304(version: string): Response {
 }
 
 /** Per-agent heartbeat logic for the batch handler. */
-async function processAgentHeartbeat(
+export async function processAgentHeartbeat(
   env: Env,
   agentId: string,
   teamId: string,
@@ -116,7 +118,8 @@ async function processAgentHeartbeat(
   nextPollMs: number,
   portalActive: boolean,
   daemonUptimeMs: number = 0,
-  reportedTask?: string
+  reportedTask?: string,
+  liveInput = false
 ): Promise<Record<string, unknown>> {
   if (agentRow?.reset_pending) {
     await env.DB.batch([
@@ -164,28 +167,51 @@ async function processAgentHeartbeat(
         }
       }
 
-      if (agentStatus === AgentStatus.WaitingInput) {
-        const reply = await env.DB
+      // Follow-ups the agent has not received yet. A live-input daemon takes them
+      // mid-turn too and acks each one (POST /daemon/messages/delivered); until it
+      // does, every heartbeat offers them again and the daemon drops ids it already
+      // typed. An older daemon only reads one `reply` while waiting for input, so
+      // it gets the oldest message, marked delivered here; the rest follow on its
+      // next turns instead of being skipped.
+      if (agentStatus === AgentStatus.WaitingInput || (liveInput && agentStatus === AgentStatus.Running)) {
+        const pending = await env.DB
           .prepare(`
             SELECT id, body FROM messages
-            WHERE task_id = ? AND role = 'user'
+            WHERE task_id = ? AND role = 'user' AND delivered_at IS NULL
               AND (scheduled_at IS NULL OR scheduled_at <= ?)
-              AND created_at > (
-                SELECT COALESCE(MAX(created_at), 0) FROM messages
-                WHERE task_id = ? AND role = 'agent'
-              )
-            ORDER BY created_at ASC LIMIT 1
+            ORDER BY created_at ASC LIMIT ?
           `)
-          .bind(state.current_task_id, now, state.current_task_id)
-          .first<{ id: string; body: string }>()
+          .bind(state.current_task_id, now, liveInput ? LIVE_REPLY_BATCH : 1)
+          .all<{ id: string; body: string }>()
 
-        if (reply) {
-          await env.DB.batch([
-            env.DB.prepare("UPDATE agents SET status = ? WHERE id = ?").bind(AgentStatus.Running, agentId),
-            env.DB.prepare("UPDATE agent_state SET mode = ?, updated_at = ? WHERE agent_id = ?").bind(AgentMode.Running, now, agentId),
-            env.DB.prepare("UPDATE tasks SET status = ? WHERE id = ?").bind(TaskStatus.Running, state.current_task_id),
-          ])
-          const replyAttachments = (await fetchAttachmentsForMessages(env, [reply.id])).get(reply.id) ?? []
+        if (pending.results.length) {
+          const ops: D1PreparedStatement[] = []
+          if (agentStatus === AgentStatus.WaitingInput) {
+            ops.push(
+              env.DB.prepare("UPDATE agents SET status = ? WHERE id = ?").bind(AgentStatus.Running, agentId),
+              env.DB.prepare("UPDATE agent_state SET mode = ?, updated_at = ? WHERE agent_id = ?").bind(AgentMode.Running, now, agentId),
+              env.DB.prepare("UPDATE tasks SET status = ? WHERE id = ?").bind(TaskStatus.Running, state.current_task_id),
+            )
+          }
+          if (!liveInput) {
+            ops.push(env.DB.prepare('UPDATE messages SET delivered_at = ? WHERE id = ?').bind(now, pending.results[0].id))
+          }
+          if (ops.length) await env.DB.batch(ops)
+          const attachments = await fetchAttachmentsForMessages(env, pending.results.map(m => m.id))
+
+          if (liveInput) {
+            return {
+              agent_id: agentId,
+              ok: true,
+              replies: pending.results.map(m => {
+                const atts = attachments.get(m.id) ?? []
+                return { id: m.id, body: injectCaveman(m.body, task?.settings ?? null), ...(atts.length ? { attachments: atts } : {}) }
+              }),
+              next_poll_ms: nextPollMs,
+            }
+          }
+          const reply = pending.results[0]
+          const replyAttachments = attachments.get(reply.id) ?? []
           return {
             agent_id: agentId,
             ok: true,
@@ -246,6 +272,17 @@ async function taskOffer(env: Env, agentId: string, teamId: string, task: Offere
     }
     return withAttachments
   })
+
+  // The offer carries the whole thread, so every user message in it has reached
+  // the agent. Mark exactly the rows sent: a follow-up written after the SELECT
+  // stays undelivered and goes out as a live reply instead.
+  const sentUserIds = msgRows.results.filter(m => m.role === 'user').map(m => m.id)
+  if (sentUserIds.length) {
+    await env.DB
+      .prepare('UPDATE messages SET delivered_at = ? WHERE delivered_at IS NULL AND id IN (SELECT value FROM json_each(?))')
+      .bind(now, JSON.stringify(sentUserIds))
+      .run()
+  }
 
   // Auto-inject the team's most recent short-term memory rollup, if memory is
   // enabled — small, bounded-size "recent activity" context, not full long-term
@@ -308,11 +345,12 @@ async function portalOffer(env: Env, agentId: string, nextPollMs: number, portal
 }
 
 type ActiveTask = { task_id: string; status: string; close_step_idx?: number; tui_blocked?: boolean }
-type AgentEntry = { id: string; status: string; close_step_idx?: number; portal_active?: boolean; graph_isolation_version?: number; daemon_uptime_ms?: number; task_id?: string; tui_blocked?: boolean; active_tasks?: ActiveTask[]; daemon_device?: string }
+type AgentEntry = { id: string; status: string; close_step_idx?: number; portal_active?: boolean; graph_isolation_version?: number; daemon_uptime_ms?: number; task_id?: string; tui_blocked?: boolean; active_tasks?: ActiveTask[]; daemon_device?: string; live_input?: boolean }
 type AgentSettings = { last_seen: number | null; reset_pending: number; paused: number; max_parallel_tasks: number }
 
 export async function parallelHeartbeat(env: Env, entry: AgentEntry, teamId: string, settings: AgentSettings, now: number, nextPollMs: number) {
   const { id, active_tasks: active = [], daemon_device: device } = entry
+  const liveInput = entry.live_input === true
   if (settings.reset_pending) return processAgentHeartbeat(env,id,teamId,entry.status,settings,now,nextPollMs,false)
   const live = JSON.stringify(active.map(t => t.task_id))
   // Only recover sessions from this installation. Another device can be polling the same agent.
@@ -338,18 +376,19 @@ export async function parallelHeartbeat(env: Env, entry: AgentEntry, teamId: str
   // An unchanged running session needs no per-task reads. Limit control lookups to sessions
   // with an actual change so the steady-state heartbeat cost is independent of concurrency.
   const actionable = await env.DB.prepare(`SELECT json_extract(j.value,'$.task_id') AS task_id,
-      json_extract(j.value,'$.status') AS status FROM json_each(?) j
-    LEFT JOIN tasks t ON t.id=json_extract(j.value,'$.task_id') AND t.agent_id=?
+      json_extract(j.value,'$.status') AS status FROM json_each(?1) j
+    LEFT JOIN tasks t ON t.id=json_extract(j.value,'$.task_id') AND t.agent_id=?2
     WHERE t.id IS NULL OR t.status IN ('done','cancelled','failed')
       OR (t.status='waiting_input' AND json_extract(j.value,'$.status')='running')
-      OR (json_extract(j.value,'$.status')='waiting_input' AND (t.status='wrapping_up' OR EXISTS (
-        SELECT 1 FROM messages m WHERE m.task_id=t.id AND m.role='user' AND (m.scheduled_at IS NULL OR m.scheduled_at<=?)
-        AND m.created_at>(SELECT COALESCE(MAX(created_at),0) FROM messages WHERE task_id=t.id AND role='agent'))))`)
-    .bind(JSON.stringify(active),id,now).all<ActiveTask>()
+      OR (json_extract(j.value,'$.status')='waiting_input' AND t.status='wrapping_up')
+      OR ((json_extract(j.value,'$.status')='waiting_input' OR (?4 AND json_extract(j.value,'$.status')='running')) AND EXISTS (
+        SELECT 1 FROM messages m WHERE m.task_id=t.id AND m.role='user' AND m.delivered_at IS NULL
+        AND (m.scheduled_at IS NULL OR m.scheduled_at<=?3)))`)
+    .bind(JSON.stringify(active),id,now,liveInput ? 1 : 0).all<ActiveTask>()
   const updates = []
   for (const task of actionable.results) {
-    const control = await processAgentHeartbeat(env,id,teamId,task.status,undefined,now,nextPollMs,false,0,task.task_id)
-    if (control.reply || control.cancel || control.close || control.close_steps) updates.push({ ...control, task_id: task.task_id })
+    const control = await processAgentHeartbeat(env,id,teamId,task.status,undefined,now,nextPollMs,false,0,task.task_id,liveInput)
+    if (control.reply || control.replies || control.cancel || control.close || control.close_steps) updates.push({ ...control, task_id: task.task_id })
   }
   const count = await env.DB.prepare(`SELECT COUNT(*) AS n FROM sessions WHERE agent_id=? AND closed_at IS NULL
     AND task_id NOT IN (SELECT value FROM json_each(?))`).bind(id,live).first<{ n: number }>()
@@ -608,7 +647,7 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
   const agentResponses = await Promise.all(
     agentIds.map((agentId, i) =>
       agentEntries[i].active_tasks ? parallelHeartbeat(env,agentEntries[i],authResult[i].teamId,agentRows[i],now,nextPollMs) :
-      processAgentHeartbeat(env, agentId, authResult[i].teamId, statuses[i], agentRows[i], now, nextPollMs, portalActives[i], daemonUptimesMs[i])
+      processAgentHeartbeat(env, agentId, authResult[i].teamId, statuses[i], agentRows[i], now, nextPollMs, portalActives[i], daemonUptimesMs[i], undefined, agentEntries[i].live_input === true)
     )
   )
 
@@ -796,8 +835,7 @@ async function sessionDetach(env: Env, daemon: DaemonContext, sessionId: string,
       UPDATE tasks SET
         status = CASE WHEN EXISTS (
           SELECT 1 FROM messages
-          WHERE task_id = ?1 AND role = 'user' AND (scheduled_at IS NULL OR scheduled_at <= ?2)
-            AND created_at > (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE task_id = ?1 AND role = 'agent')
+          WHERE task_id = ?1 AND role = 'user' AND delivered_at IS NULL AND (scheduled_at IS NULL OR scheduled_at <= ?2)
         ) THEN ?3 ELSE ?4 END,
         completed_at = NULL
       WHERE id = ?1
@@ -973,6 +1011,37 @@ export async function sessionMessage(req: Request, env: Env, _ctx: unknown, daem
     .run()
 
   return json({ ok: true, message_id: msgId }, 201)
+}
+
+/**
+ * POST /daemon/messages/delivered
+ *
+ * A live-input daemon typed these user messages into the task's CLI session
+ * (pushed over the terminal relay or handed out by a heartbeat). Marks them
+ * delivered so no later heartbeat offers them again, and shows the task as
+ * running: the agent is working on them now, even if it had been waiting.
+ */
+export async function messagesDelivered(req: Request, env: Env, _ctx: unknown, daemon: DaemonContext): Promise<Response> {
+  const body = await req.json<{ session_id?: string; message_ids?: unknown }>()
+    .catch(() => ({} as { session_id?: string; message_ids?: unknown }))
+  const ids = Array.isArray(body.message_ids) ? body.message_ids.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 64) : []
+  if (!body.session_id || !ids.length) return err('missing_fields', 400)
+  if (ids.length > 100) return err('too_many_messages', 400)
+
+  const session = await env.DB
+    .prepare('SELECT task_id FROM sessions WHERE id = ? AND agent_id = ?')
+    .bind(body.session_id, daemon.agentId)
+    .first<{ task_id: string }>()
+  if (!session) return err('not_found', 404)
+
+  const now = Date.now()
+  const [marked] = await env.DB.batch([
+    env.DB.prepare(`UPDATE messages SET delivered_at = ?1 WHERE task_id = ?2 AND role = 'user' AND delivered_at IS NULL
+      AND id IN (SELECT value FROM json_each(?3))`).bind(now, session.task_id, JSON.stringify(ids)),
+    env.DB.prepare('UPDATE tasks SET status = ?, completed_at = NULL WHERE id = ? AND status IN (?, ?)')
+      .bind(TaskStatus.Running, session.task_id, TaskStatus.Pending, TaskStatus.WaitingInput),
+  ])
+  return json({ ok: true, delivered: marked.meta.changes ?? 0 })
 }
 
 export async function presignUpload(req: Request, env: Env, _ctx: unknown, daemon: DaemonContext): Promise<Response> {
