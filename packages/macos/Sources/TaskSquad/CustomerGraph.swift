@@ -15,6 +15,7 @@ struct CustomerGraph: View {
     @AppStorage("graph.range") private var range: Double = 86_400_000
     /// The node or edge open in the inspector.
     @State private var selection: String?
+    @FocusState private var searchFocused: Bool
 
     private var view: GraphKit.View { GraphKit.View(viewName) }
 
@@ -129,17 +130,70 @@ struct CustomerGraph: View {
 
     @ViewBuilder private func tabContent(_ graph: GraphSnapshot) -> some View {
         let now = graphs.updatedAt.map { $0.timeIntervalSince1970 * 1000 } ?? GraphKit.now
-        switch view {
-        default:
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if view == .home || view == .inbox { runExplanation(graph) }
-                    if view == .home { runningJobs(graph) }
-                    if view == .inbox { proposals(graph) }
-                    EmptyState(icon: .network, title: view.title, message: "This view is available on the web.") {
-                        Button("Open in Web") { model.openInBrowser() }
-                    }
-                }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        let since = range > 0 ? now - range : 0
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                switch view {
+                case .home:
+                    runExplanation(graph)
+                    runningJobs(graph)
+                    canvasSection(graph)
+                case .inbox:
+                    runExplanation(graph)
+                    proposals(graph)
+                    placeholder
+                default:
+                    placeholder
+                }
+            }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .id(graph.id + view.rawValue)
+        .background {
+            // ⌘K jumps to the graph search, as on the web.
+            Button("Search Graph") { viewName = GraphKit.View.home.rawValue; searchFocused = true }
+                .keyboardShortcut("k", modifiers: .command).hidden()
+        }
+    }
+
+    private var placeholder: some View {
+        EmptyState(icon: .network, title: view.title, message: "This view is available on the web.") {
+            Button("Open in Web") { model.openInBrowser() }
+        }
+    }
+
+    private func canvasSection(_ graph: GraphSnapshot) -> some View {
+        let observations = graph.observedResultIDs
+        let attention = graph.attention()
+        let node = graph.nodes.first { $0.id == selection }
+        let projection = node.flatMap { $0.isGuidance ? nil : graph.goalProjection($0.id) }
+        let nodeAttention = node.map { attention.nodes[$0.id] ?? [] } ?? selection.map { attention.edges[$0] ?? [] } ?? []
+        return GraphSectionBox(id: "canvas", title: "Action graph and inspector", help: "section_canvas") {
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Search nodes, edges and resources…", text: $graphs.search)
+                    .textFieldStyle(.roundedBorder).focused($searchFocused)
+                    .onExitCommand { graphs.search = "" }
+                    .accessibilityLabel("Search graph")
+                if let matches = graphs.matches {
+                    FlowRow(spacing: 6) {
+                        ForEach(matches.nodes) { hit in Button(hit.title) { selection = hit.id } }
+                        ForEach(matches.edges) { hit in Button(hit.title) { selection = hit.id } }
+                        ForEach(matches.resources) { r in
+                            Menu(r.title) { Text(r.body) }.fixedSize()
+                        }
+                    }.controlSize(.small).accessibilityLabel("Search results")
+                }
+                HStack(spacing: 0) {
+                    CustomerGraphCanvas(graph: graph, observations: observations, projection: projection, attention: attention.nodes,
+                                        selection: $selection, search: graphs.search, matchedIDs: graphs.matches.map { Set($0.nodes.map(\.id)) },
+                                        openTask: model.openTask)
+                    Divider()
+                    CustomerGraphInspector(model: model, ui: ui, graphs: graphs, graph: graph, observations: observations,
+                                           attention: nodeAttention, projection: projection, selection: $selection, search: graphs.search)
+                        .frame(width: 300)
+                }
+                .frame(height: 620)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.border))
             }
         }
     }
