@@ -1,7 +1,7 @@
 import Foundation
 
 public enum WorkspaceSection: String, CaseIterable, Identifiable, Sendable {
-    case inbox = "Inbox", notes = "Notes", portals = "Portals", conveyors = "Conveyors", planners = "Planners"
+    case inbox = "Inbox", notes = "Notes", portals = "Portals", conveyors = "Conveyors", planners = "Planners", graphs = "Graphs"
     case supervisor = "Supervisor", skills = "Skills", subAgents = "Sub-agents", commands = "Commands"
     case memory = "Memory", analytics = "Analytics", agents = "Agents", members = "Members", settings = "Settings"
     public var id: String { rawValue }
@@ -27,7 +27,7 @@ public extension WorkspaceSection {
     /// Sidebar order. The three libraries share one destination (`.skills`).
     static let groups: [Group] = [
         .init(title: "Work", sections: [.inbox, .notes, .portals]),
-        .init(title: "Automation", sections: [.conveyors, .planners, .supervisor]),
+        .init(title: "Automation", sections: [.conveyors, .planners, .graphs, .supervisor]),
         .init(title: "Resources", sections: [.skills, .memory]),
         .init(title: "Manage", sections: [.agents, .members, .analytics, .settings]),
     ]
@@ -36,6 +36,10 @@ public extension WorkspaceSection {
     /// The iPhone tab bar; everything else is under "More".
     static let tabs: [WorkspaceSection] = [.inbox, .notes, .portals, .agents]
     static let libraries: [WorkspaceSection] = [.skills, .subAgents, .commands]
+    /// Sections only the macOS app implements so far; the iOS sidebar leaves them out.
+    static let mobileUnsupported: Set<WorkspaceSection> = [.graphs]
+    /// `groups` without the sections the iOS app does not implement.
+    static let mobileGroups: [Group] = groups.map { Group(title: $0.title, sections: $0.sections.filter { !mobileUnsupported.contains($0) }) }
 
     /// The sidebar destination that shows this section.
     var destination: WorkspaceSection { isLibrary ? .skills : self }
@@ -44,6 +48,7 @@ public extension WorkspaceSection {
         switch self {
         case .conveyors: "Conveyor"
         case .planners: "Planner"
+        case .graphs: "Graph"
         case .skills, .subAgents, .commands: "Library"
         case .settings: "Project Settings"
         default: rawValue
@@ -57,6 +62,7 @@ public extension WorkspaceSection {
         case .notes: "note"
         case .conveyors: "conveyor"
         case .planners: "planner"
+        case .graphs: "graph"
         case .skills: "skill"
         case .subAgents: "sub-agent"
         case .commands: "command"
@@ -74,6 +80,7 @@ public extension WorkspaceSection {
         case .portals: "monitor"
         case .conveyors: "repeat"
         case .planners: "layers"
+        case .graphs: "network"
         case .supervisor: "shield-alert"
         case .skills: "book-open"
         case .subAgents: "bot"

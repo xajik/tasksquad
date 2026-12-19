@@ -13,7 +13,7 @@ extension WorkspaceSection {
     var icon: LucideIcon {
         switch self {
         case .inbox: .inbox; case .notes: .fileText; case .portals: .monitor; case .conveyors: .repeat
-        case .planners: .layers; case .supervisor: .shieldAlert; case .skills: .bookOpen; case .subAgents: .bot
+        case .planners: .layers; case .graphs: .network; case .supervisor: .shieldAlert; case .skills: .bookOpen; case .subAgents: .bot
         case .commands: .squareTerminal; case .memory: .database; case .analytics: .chartColumn; case .agents: .bot; case .members: .users
         case .settings: .settings
         }
@@ -23,6 +23,8 @@ extension WorkspaceSection {
 @MainActor final class CustomerWorkspaceModel: ObservableObject {
     private(set) var workspace: WorkspaceStore!
     let detailStore = RecordDetailStore()
+    /// The selected graph's snapshot. Graph views observe it directly so a poll redraws only them.
+    private(set) var graphs: GraphStore!
     private var subscriptions: Set<AnyCancellable> = []
     var section: CustomerSection { get { workspace.section } set { if workspace.section != newValue { workspace.section = newValue; resetSelection() } } }
     var teamID: String { get { workspace.projectID } set { if workspace.projectID != newValue { workspace.projectID = newValue; resetSelection(); taskStatuses = [:]; didSeedNotificationStatuses = false } } }
@@ -138,6 +140,7 @@ extension WorkspaceSection {
     private func configureWorkspace() {
         let client = (try? api()) ?? CustomerAPI(baseURL: URL(string: "https://invalid.invalid")!) { _ in throw ConfigurationError("Use a valid API address.") }
         workspace = WorkspaceStore(api: client, preferences: defaults)
+        graphs = GraphStore(workspace: workspace)
         subscriptions.removeAll()
         workspace.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         detailStore.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
@@ -182,6 +185,11 @@ extension WorkspaceSection {
     }
     private func workspaceDidRefresh() async {
         if section == .inbox, workspace.refreshedAt != nil { notifyTransitions(records) }
+        if section == .graphs {
+            graphs.select(project: teamID, graph: selectedID)
+            await graphs.refresh(poll: true)
+            return
+        }
         if let id = selectedID { await detailStore.refresh(workspace: workspace, id: id) }
     }
     /// The visible inbox already fetches the tasks the notifier needs.
@@ -190,6 +198,7 @@ extension WorkspaceSection {
     /// Sends the operation and refreshes the workspace and selection on success.
     func run(_ operation: WorkspaceOperation) async { if await perform(operation) != nil { await refresh() } }
     func openTask(_ id: String) { section = .inbox; selectedID = id }
+    func openGraph(_ id: String) { section = .graphs; selectedID = id }
     func open(_ route: String) { if let url = URL(string: dashboardURL + route) { NSWorkspace.shared.open(url) } }
     func openInBrowser() {
         let route: String
@@ -197,6 +206,7 @@ extension WorkspaceSection {
         case .inbox, .supervisor: route = selectedID.map { "/dashboard/tasks/" + $0 } ?? "/dashboard"
         case .conveyors: route = "/dashboard/conveyor"
         case .planners: route = "/dashboard/planner" + (selectedID.map { "/" + $0 } ?? "")
+        case .graphs: route = "/dashboard/graphs" + (selectedID.map { "/" + $0 } ?? "")
         case .subAgents, .commands: route = "/dashboard/skills"
         default: route = "/dashboard/" + section.resource + ([.notes, .portals].contains(section) ? (selectedID.map { "/" + $0 } ?? "") : "")
         }

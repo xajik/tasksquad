@@ -20,6 +20,8 @@ struct CustomerText: Identifiable { let id = UUID(); let title: String, text: St
     @Published var editor: CustomerEditorRequest?
     @Published var confirmation: CustomerConfirmation?
     @Published var presentedText: CustomerText?
+    /// The open graph form: create, clone, settings or a new resource.
+    @Published var graphSheet: GraphSheet?
     /// Set to move keyboard focus to the list's search field (⌘F).
     @Published var searching = false
     /// Incremented to move keyboard focus to the reply field (⇧⌘R).
@@ -42,13 +44,16 @@ struct CustomerText: Identifiable { let id = UUID(); let title: String, text: St
     func actions(for record: CustomerRecord) -> [RecordAction] { model.workspace.actions(for: record) }
     private static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 
-    func dismissAll() { editor = nil; confirmation = nil; presentedText = nil }
+    func dismissAll() { editor = nil; confirmation = nil; presentedText = nil; graphSheet = nil }
     func refresh() { Task { await model.connect(); await model.refresh() } }
     func select(_ section: CustomerSection) { if model.section.destination != section { model.section = section } }
     func focusReply() { replyFocus += 1 }
 
     func newProject() { editor = .newProject(model: model) }
-    func create() { guard canCreate else { return }; edit(nil) }
+    func create() {
+        guard canCreate else { return }
+        if model.section == .graphs { graphSheet = .create } else { edit(nil) }
+    }
 
     func confirmSignOut() {
         confirmation = CustomerConfirmation(title: "Sign out of TaskSquad?", message: "Local agents keep running. Sign in again to see your projects.", action: "Sign Out") { [model] in

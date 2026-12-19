@@ -114,7 +114,7 @@ public extension RecordAction {
             guard isOwner else { return [] }
             return [.init(.delete, "Remove Member", "person.badge.minus", .destructive,
                           confirm: .init(title: "Remove \(record.title)?", message: "They lose access to this project.", button: "Remove"))]
-        case .memory, .analytics, .settings: return []
+        case .memory, .analytics, .settings, .graphs: return []
         }
     }
 

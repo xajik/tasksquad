@@ -43,6 +43,10 @@ struct CustomerRecordList: View {
         .contextMenu(forSelectionType: String.self) { ids in
             if let record = model.visibleRecords.first(where: { ids.contains($0.id) }) {
                 RecordActionMenu(ui: ui, record: record)
+                if model.section == .graphs, model.isMaintainer {
+                    // As on the web, only a closed graph can be cloned into a new one.
+                    Button("Clone…") { ui.graphSheet = .clone(id: record.id, title: record.title) }.disabled(record.status != "stopped")
+                }
                 Divider()
                 Button("Open in Web") { model.selectedID = record.id; model.openInBrowser() }
             }
@@ -145,7 +149,7 @@ struct CustomerRecordRow: View {
     let record: CustomerRecord
     var body: some View {
         let agent = model.agentName(record.text("agent_id"))
-        TSQRecordRow(title: model.section == .portals ? agent : record.title, status: record.status, paused: record.flag("paused"),
+        TSQRecordRow(title: model.section == .portals ? agent : record.title, status: model.section == .graphs && record.status == "stopped" ? "closed" : record.status, paused: record.flag("paused"),
                      detail: model.section == .supervisor ? "\(Int(record.number("supervisor_report_count"))) findings"
                         : record.text("agent_id").isEmpty || model.section == .portals ? nil : agent,
                      summary: record.text("description"), tags: record.strings("tags"),
@@ -238,6 +242,7 @@ struct CustomerDetail: View {
                 } else { EmptyState(icon: .monitor, title: lifecycle.title, message: lifecycle.message) }
             }
         case .planners: plannerDetail(record)
+        case .graphs: CustomerGraph(model: model, ui: ui, graphs: model.graphs, record: record)
         default: genericDetail(record)
         }
     }
@@ -440,6 +445,7 @@ struct CustomerPresentations: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $ui.editor) { CustomerEditor(model: model, request: $0) }
+            .sheet(item: $ui.graphSheet) { CustomerGraphSheet(model: model, graphs: model.graphs, sheet: $0) }
             .sheet(item: $ui.presentedText) { value in
                 VStack(alignment: .leading, spacing: 12) {
                     Text(value.title).font(Theme.headline)

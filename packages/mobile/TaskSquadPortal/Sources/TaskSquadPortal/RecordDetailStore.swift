@@ -24,7 +24,7 @@ import Combine
         do {
             let next: CustomerRecord?
             if [.agents, .members, .conveyors].contains(section) { next = workspace.records.first { $0.id == id } }
-            else if [.analytics, .settings].contains(section) { next = nil }
+            else if [.analytics, .settings, .graphs].contains(section) { next = nil } // Graphs: GraphStore loads the snapshot.
             else { next = CustomerRecord(try await workspace.api.request(workspace.path(section, id: id, project: project))) }
             var nextMessages: [CustomerRecord] = [], nextComments: [CustomerRecord] = [], nextRelated: [CustomerRecord] = []
             if [.inbox, .supervisor].contains(section) { nextMessages = CustomerRecord(try await workspace.api.request(["tasks", id, "messages"])).records("messages") }

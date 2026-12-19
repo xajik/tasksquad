@@ -166,7 +166,7 @@ struct PortalHomeView: View {
                 if let value, model.section.destination != value { selectedRecord = nil; model.section = value }
                 if value != nil, overlaysSidebar { columns = .doubleColumn }
             })) {
-                ForEach(WorkspaceSection.groups) { group in
+                ForEach(WorkspaceSection.mobileGroups) { group in
                     Section(group.title) {
                         ForEach(group.sections) { section in
                             Label { Text(section.title) } icon: { TSQIcon.image(section.iconName).accessibilityHidden(true) }
@@ -375,7 +375,7 @@ struct MobileMoreList: View {
                     LabeledContent { Text(model.currentProject?.title ?? "None").lineLimit(1) } label: { Label("Projects", systemImage: "folder") }
                 }.accessibilityIdentifier("nav-projects")
             }
-            ForEach(WorkspaceSection.groups) { group in
+            ForEach(WorkspaceSection.mobileGroups) { group in
                 let sections = group.sections.filter { !WorkspaceSection.tabs.contains($0) }
                 if !sections.isEmpty {
                     Section(group.title) {
