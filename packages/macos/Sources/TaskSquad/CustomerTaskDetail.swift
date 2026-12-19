@@ -40,6 +40,14 @@ struct CustomerTaskDetail: View {
         guard liveStatusSession != nil else { return false }
         return record.status == "running" || (liveLine?.live == true && liveLine?.text.isEmpty == false)
     }
+    private var graphContext: GraphInboxContext? { GraphInboxContext(record.value["graph"]) }
+    /// A graph task takes a reply only from a manager while it waits, or when the step is blocked (web: Dashboard canCompose).
+    private var canCompose: Bool {
+        guard let graph = graphContext else { return true }
+        return (record.status == "waiting_input" && graph.canManage) || graph.canReply
+    }
+    /// A blocked graph step's reply is a checked continuation: text only, sent now, at most 3999 characters.
+    private var graphReply: Bool { graphContext?.canReply == true }
     private var pendingReply: CustomerRecord? {
         model.messages.first { $0.text("role") == "user" && $0.number("scheduled_at") > Date().timeIntervalSince1970 * 1000 && $0.text("sender_id") == model.profile?.id }
     }
@@ -54,6 +62,7 @@ struct CustomerTaskDetail: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if supervisorOnly { supervisorControls }
+                        if !supervisorOnly, let graph = graphContext { CustomerGraphInbox(model: model, taskID: record.id, context: graph) }
                         if !record.text("session_id").isEmpty, active {
                             DisclosureGroup(record.flag("tui_blocked") ? "Live Terminal · agent is waiting for input" : "Live Terminal", isExpanded: $ui.terminalVisible) {
                                 if ui.terminalVisible {
@@ -141,7 +150,7 @@ struct CustomerTaskDetail: View {
                 Button("Cancel Reply…") { deleteMessage(pendingReply) }
             }
             .padding(12).tsqGlass()
-        } else if !supervisorOnly {
+        } else if !supervisorOnly, canCompose {
             permissionBar
             composer
         }
@@ -280,7 +289,9 @@ struct CustomerTaskDetail: View {
         VStack(alignment: .leading, spacing: 8) {
             TextEditor(text: $reply).font(Theme.body).scrollContentBackground(.hidden).scrollIndicators(.never).focused($replyFocused)
                 .onAppear { reply = model.drafts.load(replyDraft)?["body"]?.string ?? reply }
-                .onChange(of: reply) { _, text in if text.isEmpty { model.drafts.remove(replyDraft) } else { model.drafts.save(["body": .string(text)], scope: replyDraft) } }
+                .onChange(of: reply) { _, text in
+                    if graphReply, text.count > 3999 { reply = String(text.prefix(3999)); return }
+                    if text.isEmpty { model.drafts.remove(replyDraft) } else { model.drafts.save(["body": .string(text)], scope: replyDraft) } }
                 .frame(minHeight: 44, maxHeight: 140).fixedSize(horizontal: false, vertical: true)
                 .overlay(alignment: .topLeading) {
                     if reply.isEmpty { Text("Reply…").font(Theme.body).foregroundStyle(.secondary).padding(.leading, 5).allowsHitTesting(false) }
@@ -300,11 +311,15 @@ struct CustomerTaskDetail: View {
                 }
                 .transition(.opacity)
             }
-            if scheduled { DatePicker("Send at", selection: $scheduledDate, in: Date()...).transition(.opacity) }
+            if scheduled, !graphReply { DatePicker("Send at", selection: $scheduledDate, in: Date()...).transition(.opacity) }
             HStack(spacing: 10) {
-                Button { do { files += try CustomerFiles.chooseImages() } catch { model.error = error.localizedDescription } } label: { Label("Attach Images…", systemImage: "paperclip").frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }
-                    .buttonStyle(.borderless).help("Attach images, or drop them here")
-                Toggle(isOn: $scheduled) { Label("Send Later", systemImage: "clock").frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }.toggleStyle(.button).buttonStyle(.borderless).help("Schedule this reply")
+                if !graphReply {
+                    Button { do { files += try CustomerFiles.chooseImages() } catch { model.error = error.localizedDescription } } label: { Label("Attach Images…", systemImage: "paperclip").frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }
+                        .buttonStyle(.borderless).help("Attach images, or drop them here")
+                    Toggle(isOn: $scheduled) { Label("Send Later", systemImage: "clock").frame(minWidth: 30, minHeight: 30).contentShape(Rectangle()) }.toggleStyle(.button).buttonStyle(.borderless).help("Schedule this reply")
+                } else {
+                    Text("\(3999 - reply.count) characters left").font(Theme.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button { Task { await send(reply) } } label: {
                     HStack(spacing: 6) { if sending { ProgressView().controlSize(.mini) }; Text(scheduled ? "Schedule" : "Send") }
@@ -321,6 +336,7 @@ struct CustomerTaskDetail: View {
         .tsqGlass(tint: dropTargeted ? Theme.tint.opacity(0.35) : nil, radius: 18)
         .animation(.easeOut(duration: Theme.motionFast), value: dropTargeted)
         .dropDestination(for: URL.self) { urls, _ in
+            guard !graphReply else { return false }
             do { files += try urls.map(CustomerFiles.upload); return true }
             catch { model.error = error.localizedDescription; return false }
         } isTargeted: { dropTargeted = $0 }
@@ -328,11 +344,11 @@ struct CustomerTaskDetail: View {
     private func send(_ text: String) async {
         guard !sending else { return }; sending = true; defer { sending = false }
         var body: [String: JSONValue] = ["body": .string(text)]
-        if scheduled {
+        if scheduled, !graphReply {
             guard scheduledDate > Date() else { model.error = "Choose a future send time."; return }
             body["scheduled_at"] = .number(scheduledDate.timeIntervalSince1970 * 1000)
         }
-        if await model.perform(.reply(task: record.id, values: body, files: files)) != nil {
+        if await model.perform(.reply(task: record.id, values: body, files: graphReply ? [] : files)) != nil {
             reply = ""; files = []; scheduled = false; await model.refresh()
         }
     }
