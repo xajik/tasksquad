@@ -135,7 +135,7 @@ export function Supervisor({ teamId }: { teamId: string }) {
                   variant="outline"
                   className="shrink-0 h-7 text-xs"
                   disabled
-                  title="Open this task in TaskSquad Native to run its supervisor"
+                  title="Open this task in TaskSquad to run its supervisor"
                 >
                   <Play className="h-3 w-3 mr-1" />
                   Run in native app
@@ -144,7 +144,7 @@ export function Supervisor({ teamId }: { teamId: string }) {
             ))}
           </div>
           <p className="text-xs text-muted-foreground mt-2">
-            Open a task in TaskSquad Native to run its supervisor. Automatic supervision continues in the daemon.
+            Open a task in TaskSquad to run its supervisor. Automatic supervision continues in the daemon.
           </p>
         </section>
       )}

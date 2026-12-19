@@ -16,14 +16,14 @@ make test-keychain          # isolated temporary Keychain entries, native <-> Go
 make test-ui                # native view/input tests and rendered UI artifacts
 make workflow-check         # lint both native GitHub workflows
 make app-check              # universal arm64/x86_64 .app, ad-hoc signature, bundle checks
-make install                # install ~/Applications/TaskSquad Native.app
+make install                # install ~/Applications/TaskSquad.app
 make smoke                  # launch installed app using the checked-in fixture configuration
 make package                # DMG and SHA-256 for the already-built app
 ```
 
 The standalone binary accepts `--version`, `--check-config [path]`, `login`, and `logout`. `--config <path>` selects the configuration used by the window. The complete Go CLI remains a required deliverable.
 
-The development app uses bundle identifier `ai.tasksquad.native` and installs as `TaskSquad Native.app`. It does not replace the installed Go app, CLI, or login registration. Start Engine currently requires all agents to explicitly select `provider = 'stdout'` and acquires the shared daemon lock before any polling. Closing the window keeps the engine running; quitting drains the engine. Automatic activation and login-item migration remain pending full parity.
+The development app uses bundle identifier `ai.tasksquad.native` and installs as `TaskSquad.app`. It does not replace the installed Go app, CLI, or login registration. Start Engine currently requires all agents to explicitly select `provider = 'stdout'` and acquires the shared daemon lock before any polling. Closing the window keeps the engine running; quitting drains the engine. Automatic activation and login-item migration remain pending full parity.
 
 ## Existing storage
 

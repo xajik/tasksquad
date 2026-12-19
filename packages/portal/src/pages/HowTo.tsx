@@ -59,7 +59,7 @@ export default function HowTo() {
                     All versions and checksums
                   </a>
                 </div>
-                <p className="text-xs text-muted-foreground">Open the DMG and drag <b>TaskSquad Native</b> to Applications.</p>
+                <p className="text-xs text-muted-foreground">Open the DMG and drag <b>TaskSquad</b> to Applications.</p>
               </CardContent>
             </Card>
             <Card>

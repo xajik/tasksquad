@@ -15,4 +15,4 @@ Native Swift macOS development preview. Requires macOS 26 or later; includes App
 - The server's default close steps include `/tsq-cleanup`, a skill that doesn't exist yet. Agents answer "Unknown command" and, with no per-step timeout, the session can stay in *wrapping up*. Tasks with explicit close steps are unaffected.
 - The workspace sign-in must be repeated after installing a new build.
 
-Install as **TaskSquad Native.app**. Go remains the Linux implementation and the reference for compatibility. Existing configuration changes affect both implementations.
+Install as **TaskSquad.app**. Go remains the Linux implementation and the reference for compatibility. Existing configuration changes affect both implementations.

@@ -122,7 +122,7 @@ Output text and exit codes must match Go byte-for-byte: agents and skills parse 
 | Go | Swift | Status |
 |---|---|---|
 | `tsq` binary (CLI + headless daemon, GoReleaser archives) | `tsq` executable target (no AppKit/SwiftUI): subcommands via `TaskSquadCLI`, no subcommand runs `DaemonRunner` (daemon log, wake lock, first-run autostart, SIGINT/SIGTERM drain); `make cli` → `tsq_Darwin_universal.tar.gz`, signed and notarized by the stable workflow | done (golden: daemon flags, `-h`, config errors) |
-| Tray app (`TaskSquad.app`, Homebrew cask) | `TaskSquad Native.app` with `Contents/MacOS/tsq` beside the app binary; `make install-cli` links it onto PATH | done; Homebrew cask switch waits for cut-over |
+| Tray app (`TaskSquad.app`, Homebrew cask) | `TaskSquad.app` with `Contents/MacOS/tsq` beside the app binary; `make install-cli` links it onto PATH | done; Homebrew cask switch waits for cut-over |
 
 ### Qualification (exit criteria for the migration decision)
 
@@ -171,7 +171,7 @@ This checkpoint records source-level progress separately from installed producti
 
 The source catalog is a proposed, reviewable local catalog only; production resources were not changed. Continue with compatibility and resource gates, then run the Demo matrix sequentially against Go and Swift before attempting a signed release candidate.
 
-The first local installation is `~/Applications/TaskSquad Native.app`; it was launched with a fixture via `make smoke` and its process was observed running. Markdown, JSON, logs and terminal controls have now been inspected in the installed app; remaining checks are listed above. A Go app was already running and was left intact.
+The first local installation is `~/Applications/TaskSquad.app`; it was launched with a fixture via `make smoke` and its process was observed running. Markdown, JSON, logs and terminal controls have now been inspected in the installed app; remaining checks are listed above. A Go app was already running and was left intact.
 
 Continue with interactive provider setup, tmux/FIFO execution, provider hooks and WebSocket relay, then supervisor/dreamer/synchronization and the remaining CLI/UI. Do not report the app finished while the above gates are incomplete. The development preview name and current stdout-only engine are temporary during implementation, not a reduced final scope.
 

@@ -14,7 +14,7 @@ packages/
   worker/   TypeScript — Cloudflare Worker API (D1, R2, KV, Durable Objects). Every client talks to this.
   portal/   TypeScript/React — web portal at tasksquad.ai (Vite + Tailwind v4 + shadcn/Radix, Cloudflare Pages)
   tsq-core/ Swift — daemon engine + `tsq` CLI (TaskSquadCore, TaskSquadCLI): identical source on macOS and Linux
-  macos/    Swift — native macOS app = tsq-core engine + macOS platform layer + portal UI in one process ("TaskSquad Native.app")
+  macos/    Swift — native macOS app = tsq-core engine + macOS platform layer + portal UI in one process ("TaskSquad.app")
   linux/    Swift — Linux `tsq` (CLI + headless daemon) = tsq-core + Linux platform layer; no UI. Not shipped yet: Go stays the Linux daemon
   ios/      Swift — iOS portal app (XcodeGen project; no daemon)
   mobile/TaskSquadPortal/  Swift package shared by ios/ and macos/: portal API client, workspace store, terminal session
@@ -102,7 +102,7 @@ make build | make dev          # swift build / run debug binary
 make test                      # swift test;  swift test --filter TestClassName for one
 make test-compatibility        # builds Go reference oracle, then Swift tests
 make test-ui                   # offscreen UI renders → .build/ui-artifacts/
-make app-check | make install  # universal .app + checks | install ~/Applications/TaskSquad Native.app
+make app-check | make install  # universal .app + checks | install ~/Applications/TaskSquad.app
 
 # iOS portal (packages/ios) — needs xcodegen; project file is generated
 make build | make test         # xcodegen generate + xcodebuild on iPhone 17 Pro / iOS 26.1 simulator
