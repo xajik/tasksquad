@@ -44,6 +44,15 @@ public extension WorkspaceStore {
     }
 }
 
+public extension CustomerRecord {
+    /// Whether an inbox task takes a reply. The worker rejects one on a closed task with
+    /// `task_closed`; graph tasks keep their own rules (web: Dashboard canCompose).
+    var acceptsReply: Bool {
+        if let graph = GraphInboxContext(value["graph"]) { return (status == "waiting_input" && graph.canManage) || graph.canReply }
+        return !["done", "failed", "cancelled", "wrapping_up"].contains(status)
+    }
+}
+
 public extension RecordAction {
     static func available(section: WorkspaceSection, record: CustomerRecord, canManage: Bool, isOwner: Bool, userID: String) -> [RecordAction] {
         let name = section.itemName, paused = record.flag("paused")

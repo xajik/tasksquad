@@ -40,9 +40,11 @@ struct MainWindow: View {
                 } detail: { CustomerDetail(model: customer, ui: ui).updateBanner(control.updates) }
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // Floats over the split view: its columns run under the toolbar and ignore an
+        // inset, so a banner in one would be drawn across their content.
+        .overlay(alignment: .top) {
             if let error = customer.error {
-                ErrorBanner(message: error) { customer.error = nil }.transition(.move(edge: .top).combined(with: .opacity))
+                ErrorToast(message: error) { customer.error = nil }.transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(.smooth(duration: Theme.motionBase), value: customer.error)

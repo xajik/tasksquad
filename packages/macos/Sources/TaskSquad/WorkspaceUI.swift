@@ -40,7 +40,7 @@ struct CustomerText: Identifiable { let id = UUID(); let title: String, text: St
     var canCreate: Bool { signedIn && model.workspace.canCreate }
     var createTitle: String { model.section == .members ? "Invite Member" : "New " + Self.capitalized(model.section.itemName) }
     var selected: CustomerRecord? { signedIn ? model.selected : nil }
-    var canReply: Bool { model.section == .inbox && selected != nil }
+    var canReply: Bool { model.section == .inbox && selected?.acceptsReply == true }
     func actions(for record: CustomerRecord) -> [RecordAction] { model.workspace.actions(for: record) }
     private static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 

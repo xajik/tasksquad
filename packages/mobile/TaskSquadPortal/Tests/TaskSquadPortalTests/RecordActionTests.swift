@@ -14,6 +14,18 @@ final class RecordActionTests: XCTestCase {
         XCTAssertEqual(done, [.forward, .logs, .tokenSaving, .approve, .reject, .delete])
     }
 
+    func testClosedTasksRejectReplies() {
+        func accepts(_ status: String, _ graph: [String: JSONValue]? = nil) -> Bool {
+            record(["status": .string(status)].merging(graph.map { ["graph": .object($0)] } ?? [:]) { a, _ in a }).acceptsReply
+        }
+        for status in ["pending", "queued", "running", "waiting_input"] { XCTAssertTrue(accepts(status), status) }
+        for status in ["done", "failed", "cancelled", "wrapping_up"] { XCTAssertFalse(accepts(status), status) }
+        XCTAssertTrue(accepts("failed", ["can_reply": .bool(true)]), "a blocked graph step continues by reply")
+        XCTAssertTrue(accepts("waiting_input", ["can_manage": .bool(true)]))
+        XCTAssertFalse(accepts("running", ["can_manage": .bool(true)]))
+        XCTAssertFalse(CustomerAPIError(status: 403, message: "task_closed").localizedDescription.contains("task_closed"))
+    }
+
     func testCloseIsConfirmedButNotDestructive() throws {
         let actions = RecordAction.available(section: .inbox, record: record(["status": .string("running")]), canManage: true, isOwner: true, userID: "me")
         let close = try XCTUnwrap(actions.first { $0.kind == .close }), delete = try XCTUnwrap(actions.first { $0.kind == .delete })

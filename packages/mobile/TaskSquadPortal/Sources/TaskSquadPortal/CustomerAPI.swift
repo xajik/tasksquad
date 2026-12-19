@@ -93,7 +93,9 @@ public struct CustomerAPIError: LocalizedError, Sendable {
     public init(status: Int, message: String) { self.status = status; self.message = message }
     public let status: Int
     public let message: String
-    public var errorDescription: String? { message }
+    public var errorDescription: String? {
+        message == "task_closed" ? "This task is closed and can’t receive replies. Forward it to an agent to continue." : message
+    }
 }
 
 public struct CustomerUpload: Identifiable, Sendable {

@@ -41,10 +41,13 @@ struct CustomerTaskDetail: View {
         return record.status == "running" || (liveLine?.live == true && liveLine?.text.isEmpty == false)
     }
     private var graphContext: GraphInboxContext? { GraphInboxContext(record.value["graph"]) }
-    /// A graph task takes a reply only from a manager while it waits, or when the step is blocked (web: Dashboard canCompose).
-    private var canCompose: Bool {
-        guard let graph = graphContext else { return true }
-        return (record.status == "waiting_input" && graph.canManage) || graph.canReply
+    private var closedNotice: String {
+        switch record.status {
+        case "failed": "This task failed and can’t receive replies."
+        case "cancelled": "This task was cancelled and can’t receive replies."
+        case "wrapping_up": "This task is closing and can’t receive replies."
+        default: "This task is done and can’t receive replies."
+        }
     }
     /// A blocked graph step's reply is a checked continuation: text only, sent now, at most 3999 characters.
     private var graphReply: Bool { graphContext?.canReply == true }
@@ -150,10 +153,28 @@ struct CustomerTaskDetail: View {
                 Button("Cancel Reply…") { deleteMessage(pendingReply) }
             }
             .padding(12).tsqGlass()
-        } else if !supervisorOnly, canCompose {
+        } else if !supervisorOnly, record.acceptsReply {
             permissionBar
             composer
+        } else if !supervisorOnly, graphContext == nil {
+            closedBar
         }
+    }
+    /// Replaces the reply field once the task is closed. An unsent draft can still be copied out.
+    private var closedBar: some View {
+        HStack(spacing: 10) {
+            Label(closedNotice, systemImage: "lock").foregroundStyle(.secondary)
+            Spacer()
+            if let draft = model.drafts.load(replyDraft)?["body"]?.string, !draft.isEmpty {
+                Button("Copy Draft") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(draft, forType: .string) }
+                    .help("Copy your unsent reply")
+            }
+            if let forward = ui.actions(for: record).first(where: { $0.kind == .forward }) {
+                Button(forward.title) { ui.perform(forward, on: record) }
+            }
+        }
+        .padding(12).tsqGlass()
+        .accessibilityElement(children: .contain).accessibilityIdentifier("reply-closed")
     }
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
