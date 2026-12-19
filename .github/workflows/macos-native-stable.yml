@@ -1,4 +1,4 @@
-name: Native macOS stable release
+name: TaskSquad macOS stable release
 
 on:
   workflow_dispatch:
@@ -90,7 +90,7 @@ jobs:
           xcrun stapler validate dist/TaskSquad.app
           spctl --assess --type execute -vv dist/TaskSquad.app
           codesign --verify --deep --strict --verbose=2 dist/TaskSquad.app
-          printf '# TaskSquad Native %s\n\nSigned with Developer ID, notarized, stapled, and Gatekeeper-checked.\n' "$VERSION" > STABLE.md
+          printf '# TaskSquad %s\n\nSigned with Developer ID, notarized, stapled, and Gatekeeper-checked.\n' "$VERSION" > STABLE.md
       - name: Publish stable macOS release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -98,7 +98,7 @@ jobs:
           set -euo pipefail
           tag="macos-v$VERSION"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "TaskSquad Native $VERSION" --notes-file STABLE.md \
+            --title "TaskSquad $VERSION" --notes-file STABLE.md \
             "dist/TaskSquad-Native-$VERSION.dmg" "dist/TaskSquad-Native-$VERSION.dmg.sha256" \
             dist/tsq_Darwin_universal.tar.gz dist/tsq_Darwin_universal.tar.gz.sha256
       - name: Remove signing material

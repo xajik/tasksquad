@@ -1,11 +1,18 @@
 #!/bin/bash
-# Removes the local TaskSquad Native install: quits the app and its daemon,
+# Removes the local TaskSquad install: quits the app and its daemon,
 # removes the login item, the app bundle and the `tsq` link that points into it.
 # Config, tasks, logs and Keychain sign-ins in ~/.tasksquad are kept (the Go
 # daemon shares them) unless PURGE=1.
 set -uo pipefail
 APP_DIR=${APP_DIR:-"$HOME/Applications"}
-APP="$APP_DIR/TaskSquad Native.app"
+APP="$APP_DIR/TaskSquad.app"
+if [ ! -e "$APP" ] && [ -d "$APP_DIR/TaskSquad Native.app" ]; then
+    APP="$APP_DIR/TaskSquad Native.app"
+fi
+if [ -e "$APP" ] && [ "$(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")" != ai.tasksquad.native ]; then
+    echo "Another app occupies $APP. Leaving it in place." >&2
+    exit 1
+fi
 LABEL=ai.tasksquad.tsq
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 CLI_LINK=${CLI_LINK:-"$HOME/.local/bin/tsq"}
@@ -24,7 +31,7 @@ if [ -e "$PLIST" ]; then
 fi
 
 # The CLI link, only if it points into an app bundle; a Go/Homebrew tsq is left alone.
-if [ -L "$CLI_LINK" ] && readlink "$CLI_LINK" | grep -q 'TaskSquad Native.app'; then
+if [ -L "$CLI_LINK" ] && [ "$(readlink "$CLI_LINK")" = "$APP/Contents/MacOS/tsq" ]; then
     rm -f "$CLI_LINK" && echo "Removed $CLI_LINK"
 elif [ -e "$CLI_LINK" ]; then
     echo "Kept $CLI_LINK (not a link to the app)"

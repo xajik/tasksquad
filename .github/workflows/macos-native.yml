@@ -1,4 +1,4 @@
-name: Native macOS
+name: TaskSquad macOS
 
 on:
   pull_request:
@@ -58,13 +58,13 @@ jobs:
           APP_DIR: ${{ runner.temp }}/TaskSquadInstall
         run: |
           make install
-          "$APP_DIR/TaskSquad Native.app/Contents/MacOS/TaskSquad" --version
-          "$APP_DIR/TaskSquad Native.app/Contents/MacOS/TaskSquad" --check-config ../tsq-core/Tests/Shared/CoreTests/Fixtures/full.toml
+          "$APP_DIR/TaskSquad.app/Contents/MacOS/TaskSquad" --version
+          "$APP_DIR/TaskSquad.app/Contents/MacOS/TaskSquad" --check-config ../tsq-core/Tests/Shared/CoreTests/Fixtures/full.toml
       - name: Package development artifact
         run: make package
       - uses: actions/upload-artifact@v4
         with:
-          name: TaskSquad-native-development
+          name: TaskSquad-development
           path: |
             packages/macos/dist/TaskSquad-Native-*.dmg
             packages/macos/dist/TaskSquad-Native-*.dmg.sha256

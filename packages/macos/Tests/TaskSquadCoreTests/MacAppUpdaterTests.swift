@@ -28,7 +28,7 @@ final class MacAppUpdaterTests: PlatformTestCase {
 
     /// Serves one release, claimed as 1.1.0, containing the given app.
     private func updater(id: String = "ai.tasksquad.test", version: String = "1.1.0", tamper: Bool = false) async throws -> MacAppUpdater {
-        let source = try await app("image/TaskSquad Native.app", id: id, version: version).deletingLastPathComponent()
+        let source = try await app("image/TaskSquad.app", id: id, version: version).deletingLastPathComponent()
         let image = root.appendingPathComponent("release.dmg")
         try await MacAppUpdater.tool("/usr/bin/hdiutil", ["create", "-quiet", "-volname", "TSQTest", "-srcfolder", source.path, "-format", "UDZO", image.path]).require("hdiutil")
         let sum = try MacAppUpdater.sha256(image), data = try Data(contentsOf: image) + (tamper ? Data([0]) : Data())

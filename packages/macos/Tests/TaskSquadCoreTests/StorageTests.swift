@@ -65,7 +65,7 @@ final class StorageTests: PlatformTestCase {
             .searchPath(executable: "/Applications/TaskSquad.app/Contents/MacOS/tsq", inherited: "/custom/bin:/usr/bin:relative")
         let nodeManagers = ["/Users/u/.volta/bin", "/Users/u/Library/pnpm", "/Users/u/.npm-global/bin", "/Users/u/.yarn/bin"]
         XCTAssertEqual(swift.components(separatedBy: ":").filter { !nodeManagers.contains($0) }.joined(separator: ":"), go)
-        XCTAssertTrue(TaskSquadPaths.needsSearchPath(executable: "/Applications/TaskSquad Native.app/Contents/MacOS/tsq", parentPID: 4242))
+        XCTAssertTrue(TaskSquadPaths.needsSearchPath(executable: "/Applications/TaskSquad.app/Contents/MacOS/tsq", parentPID: 4242))
         XCTAssertTrue(TaskSquadPaths.needsSearchPath(executable: "/usr/local/bin/tsq", parentPID: 1))
         XCTAssertFalse(TaskSquadPaths.needsSearchPath(executable: "/usr/local/bin/tsq", parentPID: 4242))
         XCTAssertFalse(TaskSquadPaths.needsSearchPath(executable: "/opt/x.app/Contents/Resources/tsq", parentPID: 4242))

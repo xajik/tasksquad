@@ -70,13 +70,14 @@ cli:
 # Puts the installed app's tsq on PATH; never replaces a tsq that isn't a link to an app.
 CLI_LINK ?= $(HOME)/.local/bin/tsq
 install-cli:
-	@target="$(APP_DIR)/TaskSquad Native.app/Contents/MacOS/tsq"; test -x "$$target" || { echo "Install the app first (make install)"; exit 1; }; \
+	@test "$$(plutil -extract CFBundleIdentifier raw "$(APP_DIR)/TaskSquad.app/Contents/Info.plist")" = ai.tasksquad.native || { echo "Install the TaskSquad desktop host first"; exit 1; }
+	@target="$(APP_DIR)/TaskSquad.app/Contents/MacOS/tsq"; test -x "$$target" || { echo "Install the app first (make install)"; exit 1; }; \
 	mkdir -p "$$(dirname "$(CLI_LINK)")"; \
 	if [ -e "$(CLI_LINK)" ] && [ ! -L "$(CLI_LINK)" ]; then echo "$(CLI_LINK) exists and is not a link; leaving it (Go tsq?)"; exit 1; fi; \
 	ln -sfn "$$target" "$(CLI_LINK)" && echo "$(CLI_LINK) -> $$target"
 
 smoke:
-	open "$(APP_DIR)/TaskSquad Native.app" --args --config "$(SMOKE_CONFIG)"
+	open "$(APP_DIR)/TaskSquad.app" --args --config "$(SMOKE_CONFIG)"
 
 workflow-check:
 	$(ACTIONLINT) ../../.github/workflows/macos-native.yml ../../.github/workflows/macos-native-preview.yml ../../.github/workflows/macos-native-stable.yml

@@ -1,4 +1,4 @@
-name: Native macOS release
+name: TaskSquad macOS release
 
 # Builds an explicitly marked development preview. Preview releases are separate
 # from stable downloads; stable releases require Developer ID and notarization.
@@ -117,7 +117,7 @@ jobs:
           [[ "$VERSION" == *-* ]] && flags+=(--prerelease)
           [[ "$DRAFT" == "true" ]] && flags+=(--draft)
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" "${flags[@]}" \
-            --title "TaskSquad Native $VERSION" --notes-file PREVIEW.md \
+            --title "TaskSquad $VERSION" --notes-file PREVIEW.md \
             "dist/TaskSquad-Native-$VERSION.dmg" "dist/TaskSquad-Native-$VERSION.dmg.sha256"
       - name: Remove signing material
         if: always()
