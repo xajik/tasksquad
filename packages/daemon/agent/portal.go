@@ -154,7 +154,7 @@ func (a *Agent) handlePortal(cfg *config.Config, p *portalRecord) {
 			// Start relay reader: forwards browser stdin and resize frames to
 			// tmux. Portals have no task/mode concept, so input is always
 			// allowed (unlike the gated regular-task path in lifecycle.go).
-			go handleRelayInput(relay, sessionName, func() bool { return true })
+			go handleRelayInput(relay, sessionName, func() bool { return true }, nil)
 		}
 	}
 
@@ -191,7 +191,9 @@ func (a *Agent) handlePortal(cfg *config.Config, p *portalRecord) {
 // regardless, since they're cosmetic and harmless. Portals pass a
 // always-true predicate (no task/mode concept); regular tasks
 // (lifecycle.go) gate on AgentState.TUIBlocked().
-func handleRelayInput(relay *websocket.Conn, sessionName string, allowInput func() bool) {
+// onMessages, when set, receives follow-ups the worker pushes to a task session
+// ({"t":"msgs"}); Portals pass nil. Frames are handled in arrival order.
+func handleRelayInput(relay *websocket.Conn, sessionName string, allowInput func() bool, onMessages func([]any)) {
 	for {
 		_, msg, err := relay.ReadMessage()
 		if err != nil {
@@ -202,6 +204,11 @@ func handleRelayInput(relay *websocket.Conn, sessionName string, allowInput func
 			continue
 		}
 		switch frame["t"] {
+		case "msgs":
+			if onMessages != nil {
+				msgs, _ := frame["messages"].([]any)
+				onMessages(msgs)
+			}
 		case "i":
 			if !allowInput() {
 				continue

@@ -54,6 +54,14 @@ type Agent struct {
 
 	portalMu       sync.Mutex // guards activePortalID
 	activePortalID string     // ID of the currently running portal, "" when idle
+
+	deliverMu sync.Mutex // serialises follow-up delivery (live_input.go)
+
+	statusMu    sync.Mutex // guards the live status fields below (live_input.go)
+	statusSent  string
+	statusNext  string
+	statusAt    time.Time
+	statusTimer *time.Timer
 }
 
 // New creates an Agent from the given config, detecting the provider from the command.

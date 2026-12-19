@@ -102,6 +102,15 @@ type AgentState struct {
 	// or "provider doesn't report session_id" (check is skipped).
 	cliSessionID string
 
+	// Follow-up message ids already typed into deliveredTask's session, so a
+	// message pushed over the relay and offered again by a heartbeat before its
+	// ack lands is typed once.
+	deliveredTask string
+	deliveredMsgs map[string]bool
+	// promptStartedAt is when the CLI last reported a prompt starting
+	// (UserPromptSubmit), so a turn end can tell a queued follow-up already began.
+	promptStartedAt time.Time
+
 	// resumed is true when this spawn reopened a provider CLI session
 	// (`claude --resume <id>`) rather than starting fresh. If such a process
 	// exits before its first hook pins a session, the resume is treated as

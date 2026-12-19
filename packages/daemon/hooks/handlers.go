@@ -258,6 +258,12 @@ func (s *hookServer) handleEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && agentID != "" && taskID != "" && s.isCurrentTask(agentID, taskID) {
 		metrics.Live(agentID, taskID).Hook(body, time.Now())
+		// Live status line for the inbox, and a queued follow-up starting its turn.
+		findAndDispatch(s.runtimes(), agentID, taskID, func(a Agent) {
+			if l, ok := a.(interface{ OnLifecycleHook([]byte) }); ok {
+				l.OnLifecycleHook(body)
+			}
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{})
 }

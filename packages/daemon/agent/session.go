@@ -64,6 +64,7 @@ func (a *Agent) completeScoped(cfg *config.Config, status, transcriptPath, expec
 // to waiting_input — keeping the tmux session alive so the user can send a
 // follow-up or click "Complete session" to cleanly shut down.
 func (a *Agent) StopAndPause(cfg *config.Config, hookMessage, transcriptPath string) {
+	stopAt := time.Now()
 	a.st.mu.Lock()
 	mode := a.st.mode
 	completing := a.st.completing
@@ -193,7 +194,18 @@ func (a *Agent) StopAndPause(cfg *config.Config, hookMessage, transcriptPath str
 	}
 	a.st.mode = validTransitions[ModeRunning][EventHookStop]
 	a.st.tuiBlocked = false
+	// A follow-up the CLI had queued already started its turn while this reply
+	// was being posted: stay running so that turn's Stop posts its own reply.
+	resumed := a.st.promptStartedAt.After(stopAt) && len(graphCloseSteps) == 0
+	if resumed {
+		a.st.mode = validTransitions[ModeWaitingInput][EventUserReplied]
+		a.st.notifyPosted = false
+	}
 	a.st.mu.Unlock()
+	if resumed {
+		logger.Info(fmt.Sprintf("[%s] Reply posted — a queued follow-up is already running", a.Config.Name))
+		return
+	}
 
 	// A graph result was recorded and the server kept the session open for its end-of-session steps:
 	// run them one at a time (each ends with the Stop hook, which injects the next), and only then

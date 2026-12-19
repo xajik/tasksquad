@@ -76,6 +76,8 @@ func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController) {
 				"graph_isolation_version": 1,
 				"active_tasks":            a.activeTasks(),
 				"daemon_device":           config.DeviceID(),
+				// Takes follow-ups as `replies`, mid-turn too, and acks each one.
+				"live_input": true,
 			}
 			if a.st.ModeValue() == ModeLearning {
 				_, executed := a.st.CloseSteps()

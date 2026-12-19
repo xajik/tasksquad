@@ -210,6 +210,7 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 		a.st.mu.Lock()
 		agentID := a.st.agentID
 		a.st.mu.Unlock()
+		a.resetStatus()
 		a.relayConn = dialTerminalRelay(cfg, token, agentID, sessionID)
 	}
 
@@ -420,7 +421,8 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 			// reaches the CLI while it's actually blocked on an interactive
 			// prompt (e.g. AskUserQuestion) — not during a normal autonomous
 			// turn, where stray keystrokes could corrupt the generation.
-			go handleRelayInput(a.relayConn, sessionName, func() bool { return a.prov.Name() == "codex" || a.st.TUIBlocked() })
+			go handleRelayInput(a.relayConn, sessionName, func() bool { return a.prov.Name() == "codex" || a.st.TUIBlocked() },
+				func(msgs []any) { a.onRelayMessages(cfg, msgs) })
 		}
 
 		select {

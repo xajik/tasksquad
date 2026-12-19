@@ -65,6 +65,14 @@ func (a *Agent) processResponse(cfg *config.Config, resp map[string]any) {
 	}
 
 	// When waiting for user input: check if the server has a reply ready.
+	// Follow-ups from a live-input heartbeat: typed mid-turn or resuming a
+	// waiting task (live_input.go). They repeat until acked; ids already typed
+	// are skipped.
+	if raw, ok := resp["replies"].([]any); ok && len(raw) > 0 && (currentMode == ModeRunning || currentMode == ModeWaitingInput) {
+		go a.deliverReplies(cfg, parseReplies(raw))
+		return
+	}
+
 	if currentMode == ModeWaitingInput {
 		if reply, ok := resp["reply"].(string); ok && reply != "" {
 			reply = materializeReplyAttachments(cfg, a.Config.ID, a.Config.WorkDir, reply, resp)

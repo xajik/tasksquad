@@ -23,7 +23,7 @@ func (r *relayWriter) Write(p []byte) (int, error) {
 	}
 	chunk := make([]byte, len(p))
 	copy(chunk, p)
-	if err := r.conn.WriteMessage(websocket.BinaryMessage, chunk); err != nil {
+	if err := writeRelay(r.conn, websocket.BinaryMessage, chunk); err != nil {
 		// Non-fatal: relay errors don't affect local output capture
 		logger.Warn(fmt.Sprintf("terminal relay write error: %v", err))
 	}
