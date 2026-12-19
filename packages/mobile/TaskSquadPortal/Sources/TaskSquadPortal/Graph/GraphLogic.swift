@@ -55,7 +55,11 @@ public enum GraphKit {
 
     /// Readable text for a failed graph request.
     public static func errorText(_ error: Error) -> String {
-        let message = (error as? CustomerAPIError)?.message ?? error.localizedDescription
+        errorText(message: (error as? CustomerAPIError)?.message ?? error.localizedDescription)
+    }
+
+    /// `errorText` for a message the workspace store already extracted.
+    public static func errorText(message: String) -> String {
         if message.contains("graph_dispatch_disabled") { return "Graph is not enabled for this workspace." }
         if message.contains("not_found") { return "Graph is not enabled for this workspace." }
         if message.contains("forbidden") { return "Only an owner or maintainer can change this graph." }
