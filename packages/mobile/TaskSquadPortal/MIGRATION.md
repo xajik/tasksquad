@@ -69,6 +69,11 @@ behavioral reference through existing Worker contracts. No Worker or DB changes.
 - [x] Mobile quick actions: one FAB per screen for the primary action, `…` menu for secondary record actions, Back-only pushed screens (DESIGN.md §9.11)
 - [ ] Review new phone/iPad light/dark navigation evidence (`packages/ios/screenshots/sidebar-navigation/`)
 
+### Action graphs
+- [x] Shared logic in `TaskSquadPortal/Graph`: models, default policy, named operations, `GraphStore`, the canvas model and ports of the web's graph libs. `GraphModelTests` fails if the default policy drifts from `worker/src/graph/default-policy.json`. `GraphLayoutTests` compares positions with a golden file; after changing `portal/src/lib/graphLayout.ts`, regenerate it with `bun packages/mobile/TaskSquadPortal/scripts/graph-layout-golden.ts` from the repo root.
+- [x] macOS UI (`CustomerGraph*.swift`): list, create, clone, settings, close, run/pause, canvas and inspector, all eight tabs, and the graph panel and reply rules in inbox tasks
+- [ ] iOS UI. Until then `WorkspaceSection.mobileUnsupported` hides the Graph section on iOS.
+
 ### E. Remove compatibility layers
 - [x] `PortalAPI` deleted. `CustomerAPI` (in `CustomerSession.swift`) provides `terminalSession`, the PKCE exchange and token revocation, and both terminals use it. `PortalTerminalSession`'s auth-stop now recognizes `CustomerAPIError`; macOS tickets never matched the old `PortalAPIError` check.
 - [ ] Drop the `Theme`/`MobileTheme` typealiases (optional, mechanical; `MobilePrimaryButtonStyle` is gone)
