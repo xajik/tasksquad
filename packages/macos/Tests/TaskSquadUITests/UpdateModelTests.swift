@@ -91,7 +91,7 @@ private final class FakeUpdater: SoftwareUpdater, StagedUpdate, @unchecked Senda
         let customer = CustomerWorkspaceModel(defaults: defaults)
         await updates.check()
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            try render(ThisMacWindow(control: control, initialSection: .tools), name: "update-banner-" + name, appearance: appearance, size: NSSize(width: 1000, height: 600))
+            try render(ThisMacWindow(control: control, customer: customer, initialSection: .tools), name: "update-banner-" + name, appearance: appearance, size: NSSize(width: 1000, height: 600))
         }
         try render(SettingsView(control: control, customer: customer), name: "settings-updates", appearance: .aqua, size: NSSize(width: 520, height: 760))
         updates.host = .init(hold: { false }, release: {}, reopen: {})

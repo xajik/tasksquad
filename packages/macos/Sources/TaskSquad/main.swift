@@ -82,16 +82,11 @@ struct TaskSquadApplication: App {
             CommandGroup(before: .windowList) { ThisMacCommand() }
         }
         Window("This Mac", id: WindowID.thisMac) {
-            ThisMacWindow(control: model)
+            ThisMacWindow(control: model, customer: customer)
                 .frame(minWidth: 860, minHeight: 520)
                 .task { if model.configuration == nil { await model.load() } }
         }
         .defaultSize(width: 1120, height: 720)
-        .windowToolbarStyle(.unifiedCompact)
-        Window("Sandboxes", id: WindowID.sandboxes) {
-            SandboxWindow(customer: customer).frame(minWidth: 760, minHeight: 560)
-        }
-        .defaultSize(width: 880, height: 720)
         .windowToolbarStyle(.unifiedCompact)
         Settings { SettingsView(control: model, customer: customer) }
         MenuBarExtra {
@@ -238,7 +233,6 @@ private struct ThisMacCommand: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
         Button("This Mac") { openWindow(id: WindowID.thisMac) }.keyboardShortcut("m", modifiers: [.command, .shift])
-        Button("Sandboxes") { openWindow(id: WindowID.sandboxes) }
     }
 }
 

@@ -65,11 +65,11 @@ The app checks for updates every six hours (Settings → General → Updates) an
 
 ## Sandboxed agents
 
-The **Sandboxes** window (shipping box icon in the toolbar, or the Window menu) runs an agent in its own Ubuntu VM on this Mac. Owners and maintainers can use it.
+**Sandboxes**, in the sidebar of the **This Mac** window (⇧⌘M), runs an agent in its own Ubuntu VM on this Mac. Owners and maintainers can use it, and it lists the sandboxes of the project selected in the main window.
 
-Sandboxes need [Lima](https://lima-vm.io/docs/installation/) 2.2 or later. If it's missing or outdated, the window offers to install or update it with Homebrew and shows the command first. Without Homebrew, or if Lima was installed another way, it links to Lima's instructions. **Create Sandbox** stays disabled until Lima is ready.
+Sandboxes need [Lima](https://lima-vm.io/docs/installation/) 2.2 or later. If it's missing or outdated, the page offers to install or update it with Homebrew and shows the command first. Without Homebrew, or if Lima was installed another way, it links to Lima's instructions. **Create Sandbox** stays disabled until Lima is ready.
 
-1. Create an agent on the web, in the app's Agents section, or with **New Agent…** in the window. From an existing agent, choose **Set Up Sandbox…**. The list shows agents that have never checked in, or have been offline for five minutes with no active session. Moving an offline agent blocks its previous daemon while the sandbox owns it.
+1. Create an agent on the web, in the app's Agents section, or with **New Agent…** on the page. From an existing agent, choose **Set Up Sandbox…**. The list shows agents that have never checked in, or have been offline for five minutes with no active session. Moving an offline agent blocks its previous daemon while the sandbox owns it.
 2. Choose Claude Code or Codex, the shared folder, SSH key access and the VM's CPUs, memory and disk. **Choose Folder…** mounts an existing folder, such as a project, at `/root/workspace`. Otherwise TaskSquad creates one under `~/.tsq/sandbox/`. The folder and VM size can't be changed later without deleting the sandbox. **Everything that will be installed** lists each install command.
 3. Click **Create Sandbox**. TaskSquad creates the VM, mounts the folder, installs the tools, connects the agent and waits for its first heartbeat. It stops once, for you to sign in to the provider in Terminal, and continues by itself afterwards. Closing the window doesn't interrupt setup. **Resume Setup** continues after a pause, an error or quitting the app.
 4. Assign a small task that writes a file under `/root/workspace`, then use **Show Folder** to see the result.

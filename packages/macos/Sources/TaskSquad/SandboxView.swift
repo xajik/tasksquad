@@ -6,15 +6,20 @@ import TaskSquadPortalUI
 extension CustomerWorkspaceModel {
     func openSandbox(agent: String, _ openWindow: OpenWindowAction) {
         do { try sandboxManager().open(agent: agent) } catch { self.error = error.localizedDescription }
-        openWindow(id: WindowID.sandboxes)
+        ThisMacWindow.show(.sandboxes, openWindow)
     }
 }
 
-/// The "Sandboxes" window: create a VM for an agent, and manage the ones on this Mac.
-struct SandboxWindow: View {
+/// "Sandboxes" in the This Mac window: create a VM for an agent, and manage the current project's.
+struct SandboxSection: View {
     @ObservedObject var customer: CustomerWorkspaceModel
 
     var body: some View {
+        // This window can open without the main one, which otherwise restores the sign-in.
+        content.task { await customer.restore() }
+    }
+
+    @ViewBuilder private var content: some View {
         if customer.profile == nil {
             unavailable("Sign In First", "Sign in to TaskSquad in the main window to create a sandbox.")
         } else if !customer.isMaintainer {
@@ -38,7 +43,7 @@ struct SandboxWorkspace: View {
     var live = true
 
     var body: some View {
-        NavigationSplitView {
+        HSplitView {
             List(selection: Binding<SandboxManager.Page?>(get: { manager.page }, set: { if let page = $0 { manager.page = page } })) {
                 Label("New Sandbox", systemImage: "plus").tag(SandboxManager.Page.new).accessibilityIdentifier("sandbox-new")
                 if !manager.local.isEmpty {
@@ -56,16 +61,16 @@ struct SandboxWorkspace: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 300)
-        } detail: {
+            .listStyle(.inset)
+            .frame(minWidth: 180, idealWidth: 210, maxWidth: 300, maxHeight: .infinity)
             Group {
                 if case .box(let device) = manager.page, let box = manager.local.first(where: { $0.device == device }) {
                     SandboxDetail(manager: manager, box: box).id(device)
                 } else { SandboxForm(manager: manager) }
             }
             .safeAreaInset(edge: .top, spacing: 0) { if let error = manager.error { banner(error) } }
+            .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("Sandboxes")
         .toolbar {
             Button { manager.perform { try await manager.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .help("Check the VMs and agents again").disabled(manager.busy)

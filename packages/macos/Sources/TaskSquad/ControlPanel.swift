@@ -329,12 +329,13 @@ import TaskSquadDesign
 }
 
 enum PanelSection: String, CaseIterable, Identifiable {
-    case agents = "Local Agents", sessions = "Sessions", tasks = "Local Tasks"
+    case agents = "Local Agents", sandboxes = "Sandboxes", sessions = "Sessions", tasks = "Local Tasks"
     case logs = "Logs", configuration = "Configuration", tools = "Tools"
     var id: String { rawValue }
     var icon: LucideIcon {
         switch self {
         case .agents: .bot
+        case .sandboxes: .package
         case .sessions: .terminal
         case .tasks: .listChecks
         case .logs: .scrollText
@@ -429,6 +430,8 @@ struct LocalSectionView: View {
             .task {
                 while !Task.isCancelled { await model.refreshLogs(); do { try await Task.sleep(for: .seconds(2)) } catch { return } }
             }
+        case .sandboxes:
+            EmptyView() // Needs the signed-in project, so ThisMacWindow shows SandboxSection.
         case .sessions:
             TerminalWorkspace(model: model.terminals)
         case .tools:

@@ -7,7 +7,6 @@ import TaskSquadPortalUI
 enum WindowID {
     static let main = "control-panel"
     static let thisMac = "this-mac"
-    static let sandboxes = "sandboxes"
 }
 
 /// The project workspace: a sidebar of sections, the section's records, and
@@ -53,9 +52,7 @@ struct MainWindow: View {
             ToolbarItemGroup(placement: .status) {
                 DaemonControl(control: control)
                 Button { openWindow(id: WindowID.thisMac) } label: { Label("This Mac", systemImage: "laptopcomputer") }
-                    .help("Local agents, tmux sessions, logs and daemon configuration on this Mac (⇧⌘M)")
-                Button { openWindow(id: WindowID.sandboxes) } label: { Label("Sandboxes", systemImage: "shippingbox") }
-                    .help("Run agents in isolated Ubuntu VMs on this Mac").accessibilityIdentifier("sandboxes")
+                    .help("Local agents, sandboxes, tmux sessions, logs and daemon configuration on this Mac (⇧⌘M)")
             }
         }
         .modifier(CustomerPresentations(model: customer, ui: ui))
@@ -136,13 +133,22 @@ struct MainWindow: View {
 /// journals, logs, and configuration. Independent of the selected project.
 struct ThisMacWindow: View {
     @ObservedObject var control: ControlPanelModel
+    let customer: CustomerWorkspaceModel
     @State private var section: PanelSection
     private static let selectionKey = "thisMac.section"
+    private static var stored: PanelSection? { UserDefaults.standard.string(forKey: selectionKey).flatMap(PanelSection.init(rawValue:)) }
+    private let initialSection: PanelSection?
 
-    init(control: ControlPanelModel, initialSection: PanelSection? = nil) {
-        self.control = control
-        let stored = UserDefaults.standard.string(forKey: Self.selectionKey).flatMap(PanelSection.init(rawValue:))
-        _section = State(initialValue: initialSection ?? stored ?? .agents)
+    init(control: ControlPanelModel, customer: CustomerWorkspaceModel, initialSection: PanelSection? = nil) {
+        self.control = control; self.customer = customer; self.initialSection = initialSection
+        _section = State(initialValue: initialSection ?? Self.stored ?? .agents)
+    }
+
+    /// Opens the window on a section, whether or not it is already open.
+    static func show(_ section: PanelSection, _ openWindow: OpenWindowAction) {
+        UserDefaults.standard.set(section.rawValue, forKey: selectionKey)
+        NotificationCenter.default.post(name: .showLocalSection, object: section)
+        openWindow(id: WindowID.thisMac)
     }
 
     var body: some View {
@@ -163,15 +169,19 @@ struct ThisMacWindow: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Text("Shared by every project on this Mac.").font(Theme.caption).foregroundStyle(.secondary)
+                Text(section == .sandboxes ? "Sandboxes for the selected project." : "Shared by every project on this Mac.").font(Theme.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)
         } detail: {
-            LocalSectionView(model: control, section: section).updateBanner(control.updates)
+            Group {
+                if section == .sandboxes { SandboxSection(customer: customer) }
+                else { LocalSectionView(model: control, section: section) }
+            }.updateBanner(control.updates)
         }
         .navigationTitle(section.rawValue)
         .toolbar { ToolbarItem(placement: .status) { DaemonControl(control: control) } }
+        .onAppear { if initialSection == nil, let stored = Self.stored { section = stored } }
         .onChange(of: section) { _, value in UserDefaults.standard.set(value.rawValue, forKey: Self.selectionKey) }
         .onReceive(NotificationCenter.default.publisher(for: .showLocalSection)) { note in
             if let value = note.object as? PanelSection { section = value }

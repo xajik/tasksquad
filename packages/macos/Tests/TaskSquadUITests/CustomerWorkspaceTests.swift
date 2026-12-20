@@ -324,10 +324,11 @@ private actor WorkspaceTransport: HTTPTransport {
         let signedOut = CustomerWorkspaceModel(defaults: UserDefaults(suiteName: "ai.tasksquad.window-tests." + UUID().uuidString)!)
         try render(MainWindow(control: control, customer: signedOut, initialSection: .inbox), name: "window-signed-out", appearance: .aqua)
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            try render(ThisMacWindow(control: control, initialSection: .agents), name: "this-mac-agents-" + name, appearance: appearance)
-            try render(ThisMacWindow(control: control, initialSection: .tools), name: "this-mac-tools-" + name, appearance: appearance)
+            try render(ThisMacWindow(control: control, customer: signedOut, initialSection: .agents), name: "this-mac-agents-" + name, appearance: appearance)
+            try render(ThisMacWindow(control: control, customer: signedOut, initialSection: .tools), name: "this-mac-tools-" + name, appearance: appearance)
         }
         let model = fixture(); await model.restore()
+        try render(ThisMacWindow(control: control, customer: model, initialSection: .sandboxes), name: "this-mac-sandboxes", appearance: .aqua, settle: 1)
         model.section = .inbox; model.selectedID = "item-1"; await model.refresh()
         try render(MainWindow(control: control, customer: model, initialSection: .inbox), name: "window-inbox-light", appearance: .aqua)
         try render(MainWindow(control: control, customer: model, initialSection: .inbox), name: "window-inbox-dark", appearance: .darkAqua)
