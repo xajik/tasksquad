@@ -56,6 +56,7 @@ func (s *Supervisor) spawn(a MonitoredAgent, taskID string) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.activeForTask, taskID)
+		delete(s.cancelled, taskID)
 		s.mu.Unlock()
 	}()
 
@@ -102,6 +103,11 @@ func (s *Supervisor) spawn(a MonitoredAgent, taskID string) {
 	}
 	tmpF.Close()
 
+	if s.isCancelled(taskID) {
+		os.Remove(promptFile) //nolint:errcheck
+		logger.Info(fmt.Sprintf("[supervisor] Agent finished before session %s started", sessionName))
+		return
+	}
 	shellCmd := printModeCmd(s.cli, s.fullCmd, promptFile, supLog, s.daemonBinDir)
 	err = exec.Command("tmux", "new-session", "-d", "-s", sessionName,
 		"-c", workDir, "sh", "-c", shellCmd).Run()
@@ -115,6 +121,14 @@ func (s *Supervisor) spawn(a MonitoredAgent, taskID string) {
 	verdict, verdictFound := s.waitForVerdictOrKill(taskID, sessionName)
 
 	os.Remove(promptFile) //nolint:errcheck
+
+	// The agent finished on its own: the killed CLI's last words ("This operation
+	// was aborted") say nothing about the task.
+	if !verdictFound && s.isCancelled(taskID) {
+		appendToLog(supLog, fmt.Sprintf("\n--- SUPERVISOR CANCELLED: %s ---\n", time.Now().Format(time.RFC3339)))
+		logger.Info(fmt.Sprintf("[supervisor] Session %s cancelled", sessionName))
+		return
+	}
 
 	if !verdictFound {
 		appendToLog(supLog, fmt.Sprintf("\n--- SUPERVISOR TIMEOUT/EXIT: %s ---\n", time.Now().Format(time.RFC3339)))

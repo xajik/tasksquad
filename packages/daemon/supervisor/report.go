@@ -52,6 +52,11 @@ func (s *Supervisor) waitForVerdictOrKill(taskID, sessionName string) (superviso
 			return supervisorVerdict{}, false
 
 		case <-checkTicker.C:
+			if s.isCancelled(taskID) {
+				// Usually gone already; covers a cancel that raced the session's start.
+				logKill(sessionName, tmux.KillSession(sessionName))
+				return supervisorVerdict{}, false
+			}
 			// Print mode: CLI process exits when done, killing the tmux session.
 			if !tmux.HasSession(sessionName) {
 				logger.Warn(fmt.Sprintf("[supervisor] Session %s: process exited without calling /hooks/supervisor", sessionName))

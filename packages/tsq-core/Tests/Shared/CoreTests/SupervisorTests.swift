@@ -142,4 +142,44 @@ final class SupervisorTests: PlatformTestCase {
         XCTAssertFalse(remaining.contains("tsq-sup-01TASK"), "a verdict kills the supervisor session")
         _ = try? await tmux.run(["kill-server"])
     }
+
+    /// Real tmux: the agent finishes while it is being checked. The killed CLI prints an
+    /// abort message, which must not reach the task as a supervisor report.
+    func testAgentStopCancelsCheckWithoutReport() async throws {
+        guard let tmuxPath = ExecutableLocator.find("tmux") ?? ExecutableLocator.find("/opt/homebrew/bin/tmux") ?? ExecutableLocator.find("/usr/local/bin/tmux")
+        else { throw XCTSkip("tmux is required for supervisor tests") }
+        let tmux = TmuxConnection(executable: tmuxPath, socketPath: "/tmp/tsq-sup-test-" + UUID().uuidString.prefix(8) + ".sock")
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("tsq-suphome-" + UUID().uuidString)
+        let bin = home.appendingPathComponent("bin"); try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let fake = bin.appendingPathComponent("fakesup")
+        try Data("#!/bin/sh\ntrap 'echo This operation was aborted; exit 1' HUP TERM\necho started\nwhile :; do sleep 0.05; done\n".utf8).write(to: fake)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        _ = try await tmux.run(["-f", "/dev/null", "new-session", "-d", "-s", "tsq-01AGENT", "/bin/sleep", "120"])
+
+        let taskID = "01MA6YSBQY7DJGFC8NSF49GMX0"
+        var timing = Supervisor.Timing(); timing.sessionCheck = .milliseconds(50)
+        let posts = Posts()
+        let supervisor = Supervisor(command: fake.path, searchPath: bin.path, daemonBinDir: bin.path, paths: TaskSquadPaths(home: home), tmux: tmux,
+                                    timing: timing, post: { _, path, body in await posts.add(path, body); return .object([:]) })
+        let box = AgentBox(SupervisedAgent(name: "coder", agentID: "agent-1", mode: "running", taskID: taskID, tmuxSession: "tsq-01AGENT",
+                                           sessionID: "01SESSION", workDir: home.path, logPath: "", lastActivityAt: Date()))
+        await supervisor.start { await box.agents }
+        try await supervisor.triggerForTask(taskID)
+        let supLog = home.appendingPathComponent(".tasksquad/logs/supervisor/\(taskID).log")
+        func log() -> String { (try? String(contentsOf: supLog, encoding: .utf8)) ?? "" }
+        for _ in 0..<100 where !log().contains("--- OUTPUT ---\nstarted") { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(log().contains("--- OUTPUT ---\nstarted"), log())
+
+        await supervisor.cancelForTask(taskID)
+        for _ in 0..<100 where !log().contains("--- SUPERVISOR CANCELLED: ") { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(log().contains("--- SUPERVISOR CANCELLED: "), log())
+        XCTAssertFalse(log().contains("TIMEOUT/EXIT"))
+        await supervisor.stop()
+        let bodies = await posts.bodies
+        XCTAssertTrue(bodies.isEmpty, "\(bodies)")
+        let remaining = (try? await tmux.run(["list-sessions", "-F", "#{session_name}"])) ?? ""
+        XCTAssertFalse(remaining.contains("tsq-sup-"), remaining)
+        _ = try? await tmux.run(["kill-server"])
+    }
 }

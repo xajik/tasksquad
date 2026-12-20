@@ -69,6 +69,7 @@ type MonitoredAgent interface {
 type Supervisor struct {
 	mu            sync.Mutex
 	activeForTask map[string]bool
+	cancelled     map[string]bool                   // active checks whose agent finished its turn; they end without a report or a failure
 	lastAttempt   map[string]time.Time              // when supervision was last attempted per taskID
 	failCount     map[string]int                    // consecutive no-verdict attempts per taskID
 	verdictChans  map[string]chan supervisorVerdict // taskID → verdict delivery channel
@@ -95,6 +96,7 @@ func New(cfg *config.Config) *Supervisor {
 	}
 	return &Supervisor{
 		activeForTask: make(map[string]bool),
+		cancelled:     make(map[string]bool),
 		lastAttempt:   make(map[string]time.Time),
 		failCount:     make(map[string]int),
 		verdictChans:  make(map[string]chan supervisorVerdict),
@@ -127,23 +129,29 @@ func (s *Supervisor) HandleVerdict(taskID, status, summary, found, action string
 
 // CancelForTask kills any active supervisor session for the given task.
 // Called when the monitored agent's Stop hook fires (task is completing normally).
+// The run itself ends in spawn, which clears activeForTask.
 func (s *Supervisor) CancelForTask(taskID string) {
 	if taskID == "" {
 		return
 	}
-	suffix := taskID
-	if len(suffix) > 8 {
-		suffix = suffix[:8]
+	// Mark before the kill: the dying CLI's output must not be taken for a report.
+	s.mu.Lock()
+	if s.activeForTask[taskID] {
+		s.cancelled[taskID] = true
 	}
-	sessionName := "tsq-sup-" + suffix
+	delete(s.failCount, taskID)
+	s.mu.Unlock()
+	sessionName := "tsq-sup-" + taskID
 	if tmux.HasSession(sessionName) {
 		logKill(sessionName, tmux.KillSession(sessionName))
 		logger.Info(fmt.Sprintf("[supervisor] CancelForTask: killed %s (agent stop received for task %s)", sessionName, taskID))
 	}
+}
+
+func (s *Supervisor) isCancelled(taskID string) bool {
 	s.mu.Lock()
-	delete(s.activeForTask, taskID)
-	delete(s.failCount, taskID)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	return s.cancelled[taskID]
 }
 
 // TriggerForTask immediately spawns a supervisor session for the given task,

@@ -39,6 +39,8 @@ actor Supervisor {
     private let track: @Sendable (_ event: String, _ properties: [String: JSONValue]) -> Void
 
     private var activeForTask: Set<String> = []
+    /// Active checks whose agent finished its turn: they end without a report or a failure.
+    private var cancelledForTask: Set<String> = []
     private var lastAttempt: [String: Date] = [:]
     private var failCount: [String: Int] = [:]
     private var waitingVerdict: Set<String> = []
@@ -119,7 +121,7 @@ actor Supervisor {
     }
 
     private func spawnFinished(_ taskID: String) {
-        activeForTask.remove(taskID)
+        activeForTask.remove(taskID); cancelledForTask.remove(taskID)
         spawns[taskID] = nil
     }
 
@@ -136,15 +138,18 @@ actor Supervisor {
 
     /// The monitored agent's Stop hook fired. Go kills `tsq-sup-<first 8 of task>`,
     /// which never matches the `tsq-sup-<task>` spawn uses for full ULIDs; kept as is.
+    /// The monitored agent finished its turn, so there is nothing left to supervise. The
+    /// run itself ends in `spawn`, which clears `activeForTask`.
     func cancelForTask(_ taskID: String) async {
         guard !taskID.isEmpty else { return }
-        let session = "tsq-sup-" + taskID.prefix(8)
+        failCount[taskID] = nil
+        // Before the kill: the dying CLI's output must not be taken for a report.
+        if activeForTask.contains(taskID) { cancelledForTask.insert(taskID) }
+        let session = "tsq-sup-" + taskID
         if (try? await tmux.run(["has-session", "-t", session])) != nil {
             _ = try? await tmux.run(["kill-session", "-t", session])
             Log.info("[supervisor] CancelForTask: killed \(session) (agent stop received for task \(taskID))")
         }
-        activeForTask.remove(taskID)
-        failCount[taskID] = nil
     }
 
     struct TriggerError: LocalizedError { let errorDescription: String? }
@@ -192,6 +197,7 @@ actor Supervisor {
         do { try Data(formatted.utf8).write(to: prompt) } catch { Log.error("[supervisor] Failed to write prompt file: \(error.localizedDescription)"); return }
         defer { try? FileManager.default.removeItem(at: prompt) }
 
+        guard !cancelledForTask.contains(taskID) else { Log.info("[supervisor] Agent finished before session \(session) started"); return }
         let shell = Self.printModeCommand(cli: cli, fullCommand: fullCommand, promptFile: prompt.path, logFile: supLog.path, daemonBinDir: daemonBinDir)
         do {
             try paths.createRoot()
@@ -200,6 +206,12 @@ actor Supervisor {
         Log.info("[supervisor] Session \(session) started for task \(taskID)")
 
         guard let verdict = await waitForVerdictOrKill(taskID: taskID, session: session) else {
+            // The agent finished or the daemon is quitting: the killed CLI's last words
+            // ("This operation was aborted") say nothing about the task.
+            if cancelledForTask.contains(taskID) || Task.isCancelled {
+                appendToLog(supLog, "\n--- SUPERVISOR CANCELLED: \(GoTime.rfc3339(Date())) ---\n")
+                Log.info("[supervisor] Session \(session) cancelled"); return
+            }
             appendToLog(supLog, "\n--- SUPERVISOR TIMEOUT/EXIT: \(GoTime.rfc3339(Date())) ---\n")
             failCount[taskID, default: 0] += 1
             let count = failCount[taskID]!
@@ -231,6 +243,7 @@ actor Supervisor {
         let deadline = clock.now.advanced(by: timing.supervisorTimeout)
         var nextSessionCheck = clock.now.advanced(by: timing.sessionCheck)
         while !Task.isCancelled {
+            if cancelledForTask.contains(taskID), verdicts[taskID] == nil { break }
             if let verdict = verdicts[taskID] {
                 try? await Task.sleep(for: timing.flushDelay) // let output flush
                 _ = try? await tmux.run(["kill-session", "-t", session])
