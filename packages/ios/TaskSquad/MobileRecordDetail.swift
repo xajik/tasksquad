@@ -33,8 +33,10 @@ struct MobileRecordDetail: View {
                     if let error = actions.error ?? error ?? model.error {
                         TSQErrorBanner(error, identifier: "detail-error").fixedSize(horizontal: false, vertical: true).padding(.horizontal).padding(.vertical, 8).frame(maxWidth: .infinity).background(.bar)
                     }
-                    if taskSection, record != nil {
-                        VStack(spacing: 8) { permissionBar; replyComposer }.tsqGlassContainer(spacing: 8)
+                    if taskSection, let record {
+                        if record.acceptsReply {
+                            VStack(spacing: 8) { permissionBar; replyComposer }.tsqGlassContainer(spacing: 8)
+                        } else if GraphInboxContext(record.value["graph"]) == nil { closedBar(record) }
                     }
                 }
             }
@@ -132,6 +134,19 @@ struct MobileRecordDetail: View {
             Button(option) { Task { await run(.answerPermission(task: id, option: option)) } }.buttonStyle(.glass).disabled(model.busy)
         }
     }
+    /// Replaces the reply field once the task is closed.
+    private func closedBar(_ record: CustomerRecord) -> some View {
+        HStack(spacing: 10) {
+            Label(record.replyClosedNotice, systemImage: "lock").font(.subheadline).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let forward = available.first(where: { $0.kind == .forward }) {
+                Button(forward.title) { actions.perform(forward, on: record) }.buttonStyle(.glass).disabled(model.busy)
+            }
+        }
+        .padding(14).tsqGlass(radius: 20)
+        .padding(.horizontal, 8).frame(maxWidth: 720).frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("reply-closed")
+    }
     private var replyComposer: some View {
         let context = model.context
         return MobileReplyComposer(model: model, taskID: id) { body, files in
@@ -177,6 +192,11 @@ struct MobileRecordDetail: View {
         Section("Conversation") {
             ForEach(messages) { message in
                 let kind = message.text("type")
+                if message.text("role") == "supervisor" {
+                    SupervisorMessageCard(message: message) { attachments(message) }
+                        .padding(.vertical, 6).id(message.id).listRowSeparator(.hidden)
+                        .contextMenu { Button("Copy Message", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text("body") } }
+                } else {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Text(author(message)).font(.subheadline.weight(.semibold))
@@ -196,7 +216,7 @@ struct MobileRecordDetail: View {
                     if message.text("interaction_status") == "resolved" {
                         Label("Response: " + message.text("interaction_response"), systemImage: "checkmark.circle").font(.caption).foregroundStyle(MobileTheme.green)
                     }
-                    ForEach(message.records("attachments")) { attachment in MobileAttachment(api: model.api, path: ["tasks", id, "messages", message.id, "attachments", attachment.id], name: attachment.text("filename")) }
+                    attachments(message)
                 }
                 .padding(.vertical, 6).id(message.id)
                 .listRowBackground(message.text("role") == "user" ? MobileTheme.tint.opacity(0.08) : nil)
@@ -209,8 +229,12 @@ struct MobileRecordDetail: View {
                         Button("Mark Unhelpful", systemImage: grade == 0 ? "hand.thumbsdown.fill" : "hand.thumbsdown") { Task { await run(.gradeMessage(task: id, message: message.id, grade == 0 ? nil : 0)) } }
                     }
                 }
+                }
             }
         }
+    }
+    private func attachments(_ message: CustomerRecord) -> some View {
+        ForEach(message.records("attachments")) { attachment in MobileAttachment(api: model.api, path: ["tasks", id, "messages", message.id, "attachments", attachment.id], name: attachment.text("filename")) }
     }
     private func loadTranscript(_ message: CustomerRecord) {
         Task {

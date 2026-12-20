@@ -26,6 +26,11 @@ final class RecordActionTests: XCTestCase {
         XCTAssertFalse(CustomerAPIError(status: 403, message: "task_closed").localizedDescription.contains("task_closed"))
     }
 
+    func testSupervisorSummaryIsTheReportsFirstLine() {
+        XCTAssertEqual(record(["body": .string("[Supervisor] Sent 2\nStatus: resolved")]).supervisorSummary, "Sent 2")
+        XCTAssertEqual(record(["body": .string("Raw output")]).supervisorSummary, "")
+    }
+
     func testCloseIsConfirmedButNotDestructive() throws {
         let actions = RecordAction.available(section: .inbox, record: record(["status": .string("running")]), canManage: true, isOwner: true, userID: "me")
         let close = try XCTUnwrap(actions.first { $0.kind == .close }), delete = try XCTUnwrap(actions.first { $0.kind == .delete })

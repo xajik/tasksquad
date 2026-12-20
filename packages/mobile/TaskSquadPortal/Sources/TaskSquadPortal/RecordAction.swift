@@ -51,6 +51,22 @@ public extension CustomerRecord {
         if let graph = GraphInboxContext(value["graph"]) { return (status == "waiting_input" && graph.canManage) || graph.canReply }
         return !["done", "failed", "cancelled", "wrapping_up"].contains(status)
     }
+    /// Why a closed task takes no reply, shown in place of the reply field.
+    var replyClosedNotice: String {
+        switch status {
+        case "failed": "This task failed and can’t receive replies."
+        case "cancelled": "This task was cancelled and can’t receive replies."
+        case "wrapping_up": "This task is closing and can’t receive replies."
+        default: "This task is done and can’t receive replies."
+        }
+    }
+    /// The first line of a supervisor report ("[Supervisor] <summary>\nStatus: …"), or
+    /// empty when the body is raw supervisor output.
+    var supervisorSummary: String {
+        guard let tag = text("body").range(of: "[Supervisor]") else { return "" }
+        let rest = text("body")[tag.upperBound...].drop(while: \.isWhitespace)
+        return String(rest.prefix { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
+    }
 }
 
 public extension RecordAction {

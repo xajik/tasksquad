@@ -4,6 +4,7 @@ import XCTest
 @testable import TaskSquad
 @testable import TaskSquadCore
 import TaskSquadPortal
+import TaskSquadPortalUI
 
 private actor WorkspaceTransport: HTTPTransport {
     var requests: [URLRequest] = []
@@ -13,6 +14,8 @@ private actor WorkspaceTransport: HTTPTransport {
     var pending: CheckedContinuation<HTTPResult, Never>?
     private(set) var taskStatus = "waiting_input"
     func setTaskStatus(_ status: String) { taskStatus = status }
+    private var messages: String?
+    func setMessages(_ json: String) { messages = json }
     var record: String { Self.template.replacingOccurrences(of: "\"status\":\"waiting_input\"", with: "\"status\":\"\(taskStatus)\"") }
     private static let template = ###"{"id":"item-1","name":"Builder","title":"Architecture review","subject":"Review the native workspace","status":"waiting_input","role":"owner","agent_id":"agent-1","sender_id":"user-1","first_message_role":"user","first_message_type":"note-to-inbox","scheduled_at":1577836800000,"body":"## Ready for review\n\nThe native workspace shares the cloud backend.\n\n- [x] Task inbox\n- [x] Team switching\n- [ ] Release verification","content":"# Shared project knowledge\n\nKeep the customer UI independent from the local engine.","description":"Coordinate the next release","created_at":1800000000000,"tags":["native","release"],"phases":[{"phase_id":"phase-1","name":"Implementation","status":"completed","retry_count":0,"max_retries":3,"last_response":"Ready for review"}],"attachments":[],"auto_install":1,"category":"architecture"}"###
     static let stats = ###"{"range":{"from":0,"to":1},"totals":{"created":42,"started":40,"done":31,"failed":5,"cancelled":2,"in_progress":4,"scheduled":1,"grades_up":7,"grades_down":1,"success_rate":0.861,"median_completion_ms":372000},"daily":[{"date":"2026-09-24","created":4,"done":3,"failed":1},{"date":"2026-09-25","created":7,"done":6,"failed":0},{"date":"2026-09-26","created":2,"done":2,"failed":0},{"date":"2026-09-27","created":9,"done":6,"failed":2},{"date":"2026-09-28","created":8,"done":7,"failed":1},{"date":"2026-09-29","created":6,"done":4,"failed":1},{"date":"2026-09-30","created":6,"done":3,"failed":0}],"usage":{"sessions_reported":38,"active_ms":15840000,"turns":112,"input_tokens":1840000,"output_tokens":232000,"cache_read_tokens":0,"cache_write_tokens":0,"tool_calls":1284,"tool_errors":17,"models":[{"name":"claude-opus","sessions":20}]},"tools":[{"name":"Bash","count":612},{"name":"Read","count":301},{"name":"Edit","count":190},{"name":"Write","count":88},{"name":"mcp__browser__batch","count":41}],"skills":[{"name":"tsq-end-session-learning","count":24},{"name":"tsq-end-session-memory","count":21},{"name":"tsq-cli-commands","count":6}],"agents":[{"agent_id":"agent-1","name":"Builder","tasks":30,"started":29,"done":24,"failed":3,"cancelled":1,"in_progress":2,"success_rate":0.889,"median_completion_ms":301000,"grades_up":6,"grades_down":0,"sessions_reported":28,"active_ms":11000000,"turns":80,"input_tokens":1500000,"output_tokens":190000,"tool_calls":1001,"tool_errors":9},{"agent_id":"agent-2","name":"Reviewer","tasks":12,"started":11,"done":7,"failed":2,"cancelled":1,"in_progress":2,"success_rate":0.778,"median_completion_ms":544000,"grades_up":1,"grades_down":1,"sessions_reported":10,"active_ms":4840000,"turns":32,"input_tokens":340000,"output_tokens":42000,"tool_calls":283,"tool_errors":8}]}"###
@@ -34,6 +37,7 @@ private actor WorkspaceTransport: HTTPTransport {
         let last = path.split(separator: "/").last.map(String.init) ?? ""
         if path.hasSuffix("/graphs/item-1") { return response(Self.graph) }
         if last == "item-1" { return response(record) }
+        if last == "messages", let messages { return response(messages) }
         if last == "agents" { return response(#"{"agents":[{"id":"agent-1","name":"Builder","status":"online"}]}"#) }
         if last == "stats" { return response(Self.stats) }
         let envelope = last == "sub-agents" ? "sub_agents" : last
@@ -285,6 +289,25 @@ private actor WorkspaceTransport: HTTPTransport {
             try render(window(model), name: "task-failed-error-" + name, appearance: appearance, settle: 0.6)
         }
         model.drafts.remove(model.workspace.draftScope("reply.item-1"))
+    }
+
+    func testDoneTaskRendersSupervisorCards() async throws {
+        _ = NSApplication.shared
+        let transport = WorkspaceTransport(), model = fixture(transport)
+        await transport.setTaskStatus("done")
+        await transport.setMessages(###"{"messages":[{"id":"m1","role":"agent","body":"All seven reels are imported.","created_at":1800000000000,"attachments":[]},{"id":"m2","role":"supervisor","type":"report","body":"[Supervisor] Rate limit menu was open, sent 2 to stop gracefully\nStatus: resolved\nFound: usage limit prompt\nAction: sent 2","created_at":1800000001000,"attachments":[{"id":"a1","filename":"supervisor-snapshot.png","mime_type":"image/png","size":10}]},{"id":"m3","role":"supervisor","type":"report","body":"Raw supervisor output","created_at":1800000002000,"attachments":[]}]}"###)
+        await model.restore()
+        model.section = .inbox; model.selectedID = "item-1"; await model.refresh()
+        XCTAssertEqual(model.messages.count, 3)
+        XCTAssertFalse(WorkspaceUI(model: model).canReply)
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            try render(window(model), name: "task-supervisor-" + name, appearance: appearance, settle: 0.6)
+            let detail = CustomerTaskDetail(model: model, ui: WorkspaceUI(model: model), record: try XCTUnwrap(model.selected), supervisorOnly: true)
+            try render(detail, name: "supervisor-reports-" + name, appearance: appearance, settle: 0.6, size: NSSize(width: 800, height: 600))
+            // Folded cards on their own: offscreen, a scroll view under the glass reply bar draws blank.
+            let cards = VStack { ForEach(model.messages.filter { $0.text("role") == "supervisor" }) { SupervisorMessageCard(message: $0) { EmptyView() } } }.padding(40)
+            try render(cards, name: "supervisor-folded-" + name, appearance: appearance, size: NSSize(width: 800, height: 240))
+        }
     }
 
     func testMainWindowRendersSignedInAndSignedOut() async throws {
