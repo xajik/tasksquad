@@ -2,7 +2,7 @@
 
 [Browse the gallery](index.html) · [Submission worksheet](review/submission.md) · [Test evidence](review/verification.md)
 
-The English (U.S.) iPhone draft leads with the [illustrated gallery](review/team-inbox-preview.png). Upload the four [1206 × 2622 PNGs](screenshots/en-US/team-inbox) in numerical order. Each pairs original artwork with a cropped light appearance capture. The metadata files contain proposed copy.
+The English (U.S.) iPhone draft leads with the four [1206 × 2622 story images](screenshots/en-US/iphone-17-stories). Upload them in numerical order. Each pairs a headline with a dark appearance capture. The metadata files contain proposed copy.
 
 ## Product page
 
