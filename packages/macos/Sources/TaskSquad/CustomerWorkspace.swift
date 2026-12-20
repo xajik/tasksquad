@@ -12,7 +12,7 @@ struct CustomerRecordList: View {
     @ObservedObject var ui: WorkspaceUI
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var sandbox: SandboxManager?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         List(selection: $model.selectedID) {
@@ -37,9 +37,6 @@ struct CustomerRecordList: View {
         .listStyle(.inset)
         // New and finished tasks slide in and out instead of making rows jump.
         .animation(reduceMotion ? nil : .smooth(duration: Theme.motionBase), value: model.visibleRecords.map(\.id))
-        .sheet(item: $sandbox) { manager in
-            SandboxView(manager: manager, dashboard: model.dashboardURL)
-        }
         .contextMenu(forSelectionType: String.self) { ids in
             if let record = model.visibleRecords.first(where: { ids.contains($0.id) }) {
                 RecordActionMenu(ui: ui, record: record)
@@ -48,6 +45,9 @@ struct CustomerRecordList: View {
                     Button("Clone…") { ui.graphSheet = .clone(id: record.id, title: record.title) }.disabled(record.status != "stopped")
                 }
                 Divider()
+                if model.section == .agents, model.isMaintainer {
+                    Button("Set Up Sandbox…") { model.openSandbox(agent: record.id, openWindow) }
+                }
                 Button("Open in Web") { model.selectedID = record.id; model.openInBrowser() }
             }
         }
@@ -70,15 +70,6 @@ struct CustomerRecordList: View {
                     Picker("Library", selection: $model.section) {
                         ForEach(CustomerSection.libraries) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).help("Choose skills, sub-agents or commands")
-                }
-                if model.section == .agents && model.isMaintainer {
-                    Button {
-                        do { sandbox = SandboxManager(client: try model.api(), team: model.teamID) }
-                        catch { model.error = error.localizedDescription }
-                    } label: {
-                        Label("Create Sandbox", systemImage: "shippingbox")
-                    }
-                    .help("Create or manage a sandbox").accessibilityIdentifier("create-sandbox")
                 }
                 if hasFilters { filterMenu }
                 if ui.canCreate {
@@ -162,6 +153,7 @@ struct CustomerDetail: View {
     @ObservedObject var model: CustomerWorkspaceModel
     @ObservedObject var ui: WorkspaceUI
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Group {
@@ -257,6 +249,10 @@ struct CustomerDetail: View {
                     Text(record.text("role", fallback: "No role configured")).textSelection(.enabled)
                     if record.flag("paused") { Label("Paused", systemImage: "pause.circle").foregroundStyle(Theme.amber) }
                     if record.flag("reset_pending") { Label("Reset pending", systemImage: "clock") }
+                    if model.isMaintainer {
+                        Button { model.openSandbox(agent: record.id, openWindow) } label: { Label("Set Up Sandbox…", systemImage: "shippingbox") }
+                            .help("Run this agent in an isolated Ubuntu VM on this Mac").accessibilityIdentifier("agent-sandbox")
+                    }
                 }
                 if model.section == .conveyors {
                     LabeledContent("Agent", value: model.agentName(record.text("agent_id")))

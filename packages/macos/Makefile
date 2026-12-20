@@ -29,7 +29,7 @@ test-keychain:
 
 test-ui:
 	mkdir -p .build/ui-artifacts
-	TSQ_UI_ARTIFACTS="$(CURDIR)/.build/ui-artifacts" $(SWIFT) test --filter 'NativeUITests|CustomerWorkspaceTests'
+	TSQ_UI_ARTIFACTS="$(CURDIR)/.build/ui-artifacts" $(SWIFT) test --filter 'NativeUITests|CustomerWorkspaceTests|SandboxTests'
 
 .PHONY: preview-customer
 preview-customer: build

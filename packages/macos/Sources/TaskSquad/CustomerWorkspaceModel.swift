@@ -65,6 +65,7 @@ extension WorkspaceSection {
     private var notificationTask: Task<Void, Never>?
     private var notificationRefreshing = false
     private let suppliedAPI: CustomerAPI?
+    private var sandboxes: SandboxManager?
     /// Unsent editor and reply text, scoped by `WorkspaceStore.draftScope`; cleared on sign-out.
     var drafts: WorkspaceDraftStore { WorkspaceDraftStore(defaults: defaults, prefix: "customer.draft.") }
 
@@ -101,6 +102,15 @@ extension WorkspaceSection {
         }
         let authentication = auth()
         return CustomerAPI(baseURL: url) { try await authentication.token(forceRotation: $0) }
+    }
+    /// One manager for the app, so closing the window doesn't interrupt a setup. A setup in
+    /// progress also outlives a project switch.
+    func sandboxManager() throws -> SandboxManager {
+        let api = try api()
+        if let sandboxes, sandboxes.busy || (sandboxes.team == teamID && sandboxes.client.baseURL == api.baseURL) { return sandboxes }
+        let manager = SandboxManager(client: api, team: teamID)
+        sandboxes = manager
+        return manager
     }
     /// Restores a saved sign-in. Runs to completion even if the view task that
     /// started it is cancelled, because it only ever runs once.
@@ -152,6 +162,7 @@ extension WorkspaceSection {
     }
     func signOut() async {
         notificationTask?.cancel(); notificationTask = nil
+        sandboxes?.work?.cancel(); sandboxes = nil
         cancelLogin(); await loginTask?.value
         generation = UUID(); clearAccount(); drafts.clear()
         do { try await auth().logout() } catch { self.error = error.localizedDescription }

@@ -7,6 +7,7 @@ import TaskSquadPortalUI
 enum WindowID {
     static let main = "control-panel"
     static let thisMac = "this-mac"
+    static let sandboxes = "sandboxes"
 }
 
 /// The project workspace: a sidebar of sections, the section's records, and
@@ -53,6 +54,8 @@ struct MainWindow: View {
                 DaemonControl(control: control)
                 Button { openWindow(id: WindowID.thisMac) } label: { Label("This Mac", systemImage: "laptopcomputer") }
                     .help("Local agents, tmux sessions, logs and daemon configuration on this Mac (⇧⌘M)")
+                Button { openWindow(id: WindowID.sandboxes) } label: { Label("Sandboxes", systemImage: "shippingbox") }
+                    .help("Run agents in isolated Ubuntu VMs on this Mac").accessibilityIdentifier("sandboxes")
             }
         }
         .modifier(CustomerPresentations(model: customer, ui: ui))

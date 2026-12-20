@@ -4,7 +4,11 @@ import TaskSquadCore
 import TaskSquadPortal
 
 @MainActor @Observable final class SandboxManager: Identifiable {
-    enum Step { case agents, mac, ubuntu, login, connected }
+    /// The setup stages, in order, between the two resting states.
+    enum Step: Int { case agents, mac, vm, ubuntu, login, connecting, connected }
+    enum Page: Hashable { case new, box(UUID) }
+    /// TaskSquad never installs software on the Mac by itself: the user approves the Homebrew command or installs Lima.
+    enum Lima: Equatable { case ready, homebrew(command: String, outdated: Bool), manual(outdated: Bool) }
     struct Agent: Identifiable {
         let id: String
         let name: String
@@ -17,6 +21,17 @@ import TaskSquadPortal
     var agents = [Agent]()
     var selection = ""
     var provider = "claude"
+    var mount: String?
+    var sshKeys = false
+    var cpus = min(4, ProcessInfo.processInfo.activeProcessorCount)
+    var memory = 8
+    var disk = 50
+    var extras = Set<String>()
+    var page = Page.new
+    /// Nil until checked.
+    var lima: Lima?
+    /// Setup is paused until the user signs in to the provider inside the VM.
+    var awaitingLogin = false
     var current: SandboxMachine?
     var checks = [SandboxDependency]()
     var optional = Set<String>()
@@ -42,7 +57,32 @@ import TaskSquadPortal
         self.team = team
         self.defaults = defaults
         self.runner = runner
-        boxes = (try? JSONDecoder().decode([SandboxMachine].self, from: defaults.data(forKey: Self.storage) ?? Data())) ?? []
+        boxes = Self.saved(defaults)
+    }
+
+    private static func saved(_ defaults: UserDefaults) -> [SandboxMachine] {
+        (try? JSONDecoder().decode([SandboxMachine].self, from: defaults.data(forKey: storage) ?? Data())) ?? []
+    }
+
+    /// Run at launch: the Mac's SSH agent has a new socket after each login.
+    static func relinkAgents(defaults: UserDefaults = .standard, runner: SandboxRunner = SandboxRunner()) async {
+        for box in saved(defaults) where box.sshKeys == true { _ = try? await runner.linkAgent(box) }
+    }
+
+    func shareKeys(_ box: SandboxMachine, _ share: Bool) async throws {
+        guard let i = boxes.firstIndex(where: { $0.device == box.device }) else { return }
+        message = share ? "Sharing SSH keys…" : "Stopping SSH key sharing…"
+        var updated = boxes[i]
+        updated.sshKeys = share
+        let socket = try await runner.linkAgent(updated)
+        boxes[i] = updated
+        guard let socket else { return }
+        guard try await runner.agentHasKeys(socket) else {
+            throw ConfigurationError("Sharing is on, but this Mac's SSH agent has no keys loaded. In Terminal, run ssh-add --apple-use-keychain followed by your key's path, such as ~/.ssh/id_ed25519.")
+        }
+        if states[box.id] == "Running", try await !runner.check("test -S \(SandboxMachine.guestAgent)", in: box) {
+            throw ConfigurationError("Sharing is on, but the sandbox isn't connected to it yet. Restart the sandbox.")
+        }
     }
 
     func perform(_ action: @escaping @MainActor () async throws -> Void) {
@@ -72,6 +112,7 @@ import TaskSquadPortal
         step = .agents
         current = nil
         message = "Checking sandboxes…"
+        try await checkLima()
         for box in local {
             states[box.id] = (try? await runner.status(box)) ?? "Lima unavailable"
         }
@@ -79,7 +120,95 @@ import TaskSquadPortal
         message = ""
     }
 
-    func begin(_ agent: Agent) async throws {
+    /// Validates a folder to share with the next sandbox. Nil goes back to a new managed folder.
+    func choose(_ url: URL?) {
+        error = nil
+        do { mount = try url.map(available) }
+        catch { self.error = error.localizedDescription }
+    }
+
+    private func available(_ url: URL) throws -> String {
+        let path = try SandboxMachine.shareable(url)
+        if let other = boxes.first(where: { SandboxMachine.overlaps(path, $0.workspace.path) }) {
+            throw ConfigurationError("This folder overlaps the one shared with \(other.name). Choose a separate folder for each sandbox.")
+        }
+        return path
+    }
+
+    /// Shows an agent's sandbox, or the form with that agent selected.
+    func open(agent id: String) {
+        if let box = local.first(where: { $0.id == id }) { page = .box(box.device) }
+        else { page = .new; selection = id }
+    }
+
+    func createAgent(named name: String) async throws {
+        message = "Creating \(name)…"
+        let result = try await client.request(["teams", team, "agents"], method: "POST", body: .object(["name": .string(name)]))
+        if let id = result["id"]?.string { selection = id }
+        try await loadAgents()
+    }
+
+    func checkLima() async throws {
+        guard let item = SandboxDependency.host.first(where: { $0.id == "Lima 2.2+" }) else { return }
+        if try await runner.check(item.check, in: nil) { lima = .ready; return }
+        let outdated = try await runner.check("command -v limactl", in: nil)
+        // Homebrew can only upgrade a Lima that it installed.
+        let homebrew = try await runner.check(outdated ? "brew list --versions lima" : "brew --version", in: nil)
+        lima = homebrew ? .homebrew(command: outdated ? "brew upgrade lima" : "brew install lima", outdated: outdated)
+                        : .manual(outdated: outdated)
+    }
+
+    /// Runs only from the button that shows this command.
+    func installLima() async throws {
+        guard case .homebrew(let command, _) = lima else { return }
+        message = "Running \(command)…"
+        let finished = try await runner.check(command, in: nil)
+        try await checkLima()
+        guard finished, lima == .ready else {
+            throw ConfigurationError("Homebrew couldn't finish. Run \(command) in Terminal to see why, then check again.")
+        }
+    }
+
+    /// Everything from the form to a running agent. The form lists what gets installed.
+    func create(_ agent: Agent) async throws {
+        let box = try prepare(agent)
+        boxes.append(box)
+        page = .box(box.device)
+        mount = nil; sshKeys = false; extras = []
+        try await setUp(box)
+    }
+
+    /// Safe to repeat: each stage checks what is already there, so this also resumes and repairs.
+    func setUp(_ box: SandboxMachine) async throws {
+        try await scan(box, guest: false)
+        try await checkLima()
+        guard lima == .ready else { throw ConfigurationError("Sandboxes need Lima 2.2 or later. Install it, then resume setup.") }
+        guard canContinue else { throw ConfigurationError("This Mac can't run sandboxes: \(blockers) unavailable.") }
+        try await approve(box)
+        guard canContinue else { throw ConfigurationError("The Ubuntu VM isn't usable: \(blockers) unavailable. Restart the sandbox, then retry.") }
+        try await approve(box)
+        let skipped = checks.filter { $0.state == .failed }.map(\.id)
+        message = "Checking provider login…"
+        defer { awaitingLogin = false }
+        while try await !runner.check(box.loginCheck, in: box) {
+            awaitingLogin = true
+            message = "Waiting for you to sign in…"
+            try await Task.sleep(for: .seconds(4))
+        }
+        awaitingLogin = false
+        try await connect(box)
+        try? await refresh()
+        if box.sshKeys == true { try await shareKeys(box, true) }
+        guard skipped.isEmpty else {
+            throw ConfigurationError("The sandbox is running, but couldn't install \(skipped.formatted()). Use Repair to try again.")
+        }
+    }
+
+    private var blockers: String { checks.filter { $0.state != .verified && !$0.optional && $0.install == nil }.map(\.id).formatted() }
+
+    func prepare(_ agent: Agent) throws -> SandboxMachine {
+        guard client.baseURL.scheme == "https" else { throw ConfigurationError("Sandboxes need an HTTPS server address.") }
+        let mount = try mount.map { try available(URL(fileURLWithPath: $0)) }
         let device = UUID()
         let slug = SandboxMachine.slug(agent.name)
         let collision = boxes.contains { $0.folder == slug } ||
@@ -89,14 +218,15 @@ import TaskSquadPortal
             throw ConfigurationError("No available sandbox browser ports.")
         }
         let box = SandboxMachine(id: agent.id, team: team, server: client.baseURL.absoluteString, name: agent.name,
-                                 provider: provider, folder: folder, port: port, device: device, takeoverApproved: agent.lastSeen != nil)
-        try await scan(box, guest: false)
+                                 provider: provider, folder: folder, port: port, device: device, takeoverApproved: agent.lastSeen != nil, mount: mount, sshKeys: sshKeys,
+                                 cpus: cpus, memory: memory, disk: disk, extras: extras.sorted())
+        return box
     }
 
     func scan(_ box: SandboxMachine, guest: Bool) async throws {
         current = box
         step = guest ? .ubuntu : .mac
-        optional = []
+        optional = Set(box.extras ?? [])
         checks = guest ? SandboxDependency.guest : SandboxDependency.host
         for i in checks.indices {
             try Task.checkCancellation()
@@ -123,7 +253,7 @@ import TaskSquadPortal
                  checks.contains { $0.id == "Homebrew" && $0.needsInstall })
     }
 
-    // Called only by the approval button. Recheck first because an earlier install
+    // Runs only after the user starts setup from the form that lists these installs. Recheck first because an earlier install
     // may have provided a later dependency (for example, Node.js provides npm).
     func approve(_ box: SandboxMachine) async throws {
         guard current == box, (step == .mac || step == .ubuntu), canContinue else { throw ConfigurationError("Resolve the failed checks before continuing.") }
@@ -148,18 +278,24 @@ import TaskSquadPortal
                     }
                 }
                 checks[i].state = .verified
-            } catch { checks[i].state = .failed; throw error }
+            } catch {
+                checks[i].state = .failed
+                // An optional tool must not cost the user the whole sandbox.
+                if item.optional && !Task.isCancelled { continue }
+                throw error
+            }
         }
         if guest {
             message = "Configuring workspace, browser and memory…"
-            guard try await runner.check(SandboxMachine.setup, in: box) else {
+            guard try await runner.check(box.setup, in: box) else {
                 throw ConfigurationError("Guest setup failed. Check the browser and memory services in Terminal.")
             }
             step = .login
             message = ""
         } else {
             if !boxes.contains(where: { $0.device == box.device }) { boxes.append(box) }
-            message = "Starting Ubuntu in Lima…"
+            step = .vm
+            message = "Creating the Ubuntu VM and mounting the folder…"
             try await runner.start(box, create: true)
             try await scan(box, guest: true)
         }
@@ -171,6 +307,7 @@ import TaskSquadPortal
         guard try await runner.check(box.loginCheck, in: box) else {
             throw ConfigurationError("Finish \(box.provider) login in Terminal, then retry.")
         }
+        step = .connecting
         message = "Connecting the daemon…"
         let result = try await client.request(box.path, method: "PUT", body: .object([
             "device": .string(box.device.uuidString), "takeover": .bool(box.takeoverApproved)
@@ -208,8 +345,10 @@ import TaskSquadPortal
     }
 
     func remove(_ box: SandboxMachine, trash: Bool) async throws {
+        guard !trash || box.mount == nil else { throw ConfigurationError("TaskSquad never deletes a folder you chose to share.") }
         message = "Removing \(box.name)…"
-        let state = try await runner.status(box)
+        // Setup can fail before Lima is there, and that sandbox must still be removable.
+        let state = try await runner.check("command -v limactl", in: nil) ? runner.status(box) : "Missing"
         if state != "Missing" {
             if box.configured && state == "Running" { try await runner.lima(["autostart", "disable", box.vm]) }
             if state == "Running" { try await runner.lima(["stop", box.vm]) }
@@ -220,7 +359,11 @@ import TaskSquadPortal
             try box.prepareWorkspace()
             try FileManager.default.trashItem(at: box.workspace, resultingItemURL: nil)
         }
+        var unshared = box
+        unshared.sshKeys = false
+        try await runner.linkAgent(unshared)
         boxes.removeAll { $0.device == box.device }
+        page = .new
         try await refresh()
     }
 

@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 import TaskSquadCore
 import TaskSquadPortal
@@ -78,10 +80,25 @@ private actor SandboxFixture {
         XCTAssertTrue(yaml.contains("ignore: true"))
         XCTAssertFalse(yaml.contains("~"))
         let commands = SandboxDependency.guest.flatMap { [$0.check, $0.install].compactMap { $0 } }
-        for script in commands + [SandboxMachine.setup, try box.configure(token: "tsq_box_test")] {
+        var shared = box
+        shared.mount = "/Volumes/Work/app"
+        for script in commands + [box.setup, shared.setup, try box.configure(token: "tsq_box_test")] {
             let result = try await SandboxRunner().execute(.init(executable: "/bin/bash", arguments: ["-n"], input: Data(script.utf8)))
             XCTAssertEqual(result.0, 0, script)
         }
+    }
+}
+
+/// Answers every command from a list of scripts that fail, and records what ran.
+private actor SandboxScript {
+    var failing: Set<String>
+    var ran = [String]()
+    init(failing: Set<String> = []) { self.failing = failing }
+    func pass(_ command: String) { failing.remove(command) }
+    func run(_ spec: ProcessSpecification) -> (Int32, String) {
+        let text = spec.input.map { String(decoding: $0, as: UTF8.self) } ?? spec.arguments.joined(separator: " ")
+        ran.append(text)
+        return (failing.contains { text.contains($0) } ? 1 : 0, "")
     }
 }
 
@@ -129,6 +146,260 @@ extension SandboxTests {
         let restored = SandboxManager(client: api, team: "team", defaults: defaults)
         XCTAssertTrue(restored.local.first?.configured == true)
         XCTAssertFalse(String(decoding: defaults.data(forKey: "sandbox.machines.v1")!, as: UTF8.self).contains("tsq_box_"))
+    }
+
+    private func folder(_ path: String, in home: URL) throws -> URL {
+        let url = home.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func testOnlyProjectFoldersCanBeShared() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let project = try folder("Code/My \"App\"", in: home)
+        let path = try SandboxMachine.shareable(project, home: home)
+        XCTAssertTrue(path.hasSuffix("/Code/My \"App\""))
+        XCTAssertNoThrow(try SandboxMachine.shareable(try folder(".tsq/sandbox/worker", in: home), home: home))
+        // A link resolves to its target, so it can't be used to share a refused folder.
+        let link = home.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: try folder(".ssh", in: home))
+        let file = home.appendingPathComponent("Code/file")
+        try Data().write(to: file)
+        for refused in [home, home.deletingLastPathComponent(), link, file, home.appendingPathComponent("missing"),
+                        try folder(".tsq/sandbox", in: home), try folder("Library/Keychains", in: home),
+                        try folder("Code/{{.Dir}}", in: home), URL(fileURLWithPath: "/"), URL(fileURLWithPath: "/Users")] {
+            XCTAssertThrowsError(try SandboxMachine.shareable(refused, home: home), refused.path)
+        }
+        XCTAssertTrue(SandboxMachine.overlaps("/a/b", "/a"))
+        XCTAssertFalse(SandboxMachine.overlaps("/a/bc", "/a/b"))
+    }
+
+    func testSharedFolderIsMountedAndNeverModifiedOrDeleted() async throws {
+        let project = try folder("tsq-sandbox-test-" + UUID().uuidString, in: FileManager.default.homeDirectoryForCurrentUser)
+        defer { try? FileManager.default.removeItem(at: project) }
+        let process = SandboxFixture()
+        let (_, managed) = fixture(process)
+        let api = CustomerAPI(baseURL: URL(string: "https://fixture.invalid")!, transport: SandboxTransport()) { _ in "fixture" }
+        let manager = SandboxManager(client: api, team: "team", defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                     runner: SandboxRunner { await process.run($0) })
+        manager.choose(project)
+        XCTAssertNil(manager.error)
+        let box = try manager.prepare(.init(id: "agent", name: "Worker", lastSeen: nil, device: nil, heartbeat: nil))
+        XCTAssertEqual(box.workspace.path, project.path)
+        XCTAssertTrue(try box.yaml().contains("- location: \"\(project.path)\""))
+        XCTAssertNoThrow(try box.prepareWorkspace())
+        XCTAssertTrue(managed.setup.contains("> AGENTS.md"))
+        XCTAssertFalse(box.setup.contains("cd /root/workspace"))
+        XCTAssertFalse(box.setup.contains("SANDBOX.md"))
+
+        manager.boxes = [box]
+        manager.choose(nil)
+        manager.choose(try folder("nested", in: project))
+        XCTAssertNotNil(manager.error)
+        XCTAssertNil(manager.mount)
+        let before = await process.commands.count
+        do { try await manager.remove(box, trash: true); XCTFail("trashed a chosen folder") } catch {}
+        let after = await process.commands.count
+        XCTAssertEqual(before, after)
+        try await manager.remove(box, trash: false)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: project.path))
+        try FileManager.default.removeItem(at: project)
+        XCTAssertThrowsError(try box.prepareWorkspace())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: project.path))
+    }
+
+    func testSSHAgentIsSharedOnlyWhileEnabled() async throws {
+        let links = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: links) }
+        let socket = links.appendingPathComponent("agent")
+        try FileManager.default.createDirectory(at: links, withIntermediateDirectories: true)
+        try Data().write(to: socket)
+        let config = { (path: String) in
+            SandboxRunner(execute: { $0.arguments.contains("-G") ? (0, "user me\nidentityagent \(path)\n") : (0, "") }, links: links)
+        }
+        let (_, original) = fixture(SandboxFixture())
+        let api = CustomerAPI(baseURL: URL(string: "https://fixture.invalid")!) { _ in "fixture" }
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let manager = SandboxManager(client: api, team: "team", defaults: defaults, runner: config(socket.path))
+        manager.boxes = [original]
+        let link = links.appendingPathComponent(original.vm + ".sock").path
+        let target = { try? FileManager.default.destinationOfSymbolicLink(atPath: link) }
+
+        try await manager.runner.linkAgent(original)
+        XCTAssertNil(target())
+        try await manager.shareKeys(original, true)
+        XCTAssertEqual(target(), socket.path)
+        XCTAssertEqual(manager.boxes.first?.sshKeys, true)
+
+        // A new login moves the socket, and the saved sandbox follows it.
+        let moved = links.appendingPathComponent("moved")
+        try Data().write(to: moved)
+        await SandboxManager.relinkAgents(defaults: defaults, runner: config(moved.path))
+        XCTAssertEqual(target(), moved.path)
+
+        // With no agent the stale link goes away instead of pointing elsewhere.
+        do { try await config("none").linkAgent(manager.boxes[0]); XCTFail("linked without an agent") } catch {}
+        XCTAssertNil(target())
+        try await manager.shareKeys(original, true)
+        try await manager.shareKeys(original, false)
+        XCTAssertNil(target())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: socket.path))
+
+        let yaml = try original.yaml()
+        XCTAssertTrue(yaml.contains("hostSocket: \"\(SandboxRunner.agentLinks.path)/\(original.vm).sock\"\n    reverse: true"))
+        XCTAssertTrue(original.setup.contains("IdentityAgent \(SandboxMachine.guestAgent)"))
+    }
+
+    func testSandboxSavedBeforeFolderChoiceStillLoads() throws {
+        let (_, box) = fixture(SandboxFixture())
+        let data = try JSONEncoder().encode(box)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("mount"))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("sshKeys"))
+        XCTAssertEqual(try JSONDecoder().decode(SandboxMachine.self, from: data).workspace, box.workspace)
+    }
+
+    private func configurator(_ script: SandboxScript) -> (SandboxManager, SandboxManager.Agent) {
+        let api = CustomerAPI(baseURL: URL(string: "https://fixture.invalid")!, transport: SandboxTransport()) { _ in "fixture" }
+        let links = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = SandboxManager(client: api, team: "team", defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                     runner: SandboxRunner(execute: { await script.run($0) }, links: links))
+        return (manager, .init(id: "agent", name: "Worker", lastSeen: nil, device: nil, heartbeat: nil))
+    }
+
+    func testCreateRunsFromFormToOnlineAgentAndWaitsForLogin() async throws {
+        let project = try folder("tsq-sandbox-test-" + UUID().uuidString, in: FileManager.default.homeDirectoryForCurrentUser)
+        defer { try? FileManager.default.removeItem(at: project) }
+        let script = SandboxScript(failing: ["claude auth status"])
+        let (manager, agent) = configurator(script)
+        manager.choose(project)
+        manager.cpus = 2; manager.memory = 4; manager.disk = 100
+        manager.perform { try await manager.create(agent) }
+        for _ in 0..<200 where !manager.awaitingLogin { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(manager.awaitingLogin, manager.error ?? "")
+        XCTAssertEqual(manager.step, .login)
+        XCTAssertEqual(manager.local.first?.configured, false)
+        await script.pass("claude auth status")
+        await manager.work?.value
+        XCTAssertNil(manager.error)
+        XCTAssertFalse(manager.awaitingLogin)
+        let box = try XCTUnwrap(manager.local.first)
+        XCTAssertTrue(box.configured)
+        XCTAssertEqual(manager.page, .box(box.device))
+        let yaml = await script.ran.first { $0.contains("vmType: vz") }
+        for line in ["cpus: 2", "memory: 4GiB", "disk: 100GiB", project.path] { XCTAssertTrue(yaml?.contains(line) == true, line) }
+    }
+
+    func testFailedSetupStaysListedAndCanBeRetriedOrRemoved() async throws {
+        let script = SandboxScript(failing: ["limactl", "brew"])
+        let (manager, agent) = configurator(script)
+        manager.perform { try await manager.create(agent) }
+        await manager.work?.value
+        XCTAssertTrue(manager.error?.contains("Lima 2.2") == true, manager.error ?? "no error")
+        XCTAssertEqual(manager.lima, .manual(outdated: false))
+        let box = try XCTUnwrap(manager.local.first)
+        XCTAssertEqual(manager.page, .box(box.device))
+        let ran = await script.ran
+        XCTAssertFalse(ran.contains { $0.contains("vmType") })
+        manager.perform { try await manager.remove(box, trash: false) }
+        await manager.work?.value
+        XCTAssertNil(manager.error)
+        XCTAssertTrue(manager.local.isEmpty)
+        XCTAssertEqual(manager.page, .new)
+    }
+
+    func testLimaIsInstalledOnlyWhenTheUserAgrees() async throws {
+        let script = SandboxScript(failing: ["limactl"])
+        let (manager, agent) = configurator(script)
+        try await manager.refresh()
+        XCTAssertEqual(manager.lima, .homebrew(command: "brew install lima", outdated: false))
+        manager.perform { try await manager.create(agent) }
+        await manager.work?.value
+        XCTAssertNotNil(manager.error)
+        var ran = await script.ran
+        XCTAssertFalse(ran.contains { $0.contains("brew install") })
+        // Homebrew reports success but Lima still doesn't run.
+        do { try await manager.installLima(); XCTFail("accepted a broken install") } catch {}
+        await script.pass("limactl")
+        try await manager.checkLima()
+        XCTAssertEqual(manager.lima, .ready)
+        ran = await script.ran
+        XCTAssertEqual(ran.filter { $0.contains("brew install lima") }.count, 1)
+
+        // An old Lima is updated by Homebrew only if Homebrew installed it.
+        let old = SandboxScript(failing: ["limactl --version"])
+        let (outdated, _) = configurator(old)
+        try await outdated.checkLima()
+        XCTAssertEqual(outdated.lima, .homebrew(command: "brew upgrade lima", outdated: true))
+        let (foreign, _) = configurator(SandboxScript(failing: ["limactl --version", "brew list"]))
+        try await foreign.checkLima()
+        XCTAssertEqual(foreign.lima, .manual(outdated: true))
+    }
+
+    func testOptionalToolFailureDoesNotStopSetup() async throws {
+        let project = try folder("tsq-sandbox-test-" + UUID().uuidString, in: FileManager.default.homeDirectoryForCurrentUser)
+        defer { try? FileManager.default.removeItem(at: project) }
+        let (manager, agent) = configurator(SandboxScript(failing: ["OMLX_URL"]))
+        manager.choose(project)
+        manager.extras = ["OMLX on this Mac"]
+        manager.perform { try await manager.create(agent) }
+        await manager.work?.value
+        XCTAssertEqual(manager.local.first?.configured, true)
+        XCTAssertTrue(manager.error?.contains("OMLX on this Mac") == true, manager.error ?? "no error")
+    }
+
+    /// `make test-ui` saves these renders to .build/ui-artifacts.
+    func testConfiguratorRenders() async throws {
+        _ = NSApplication.shared
+        let (manager, _) = configurator(SandboxScript())
+        manager.agents = [.init(id: "a", name: "Researcher", lastSeen: nil, device: nil, heartbeat: nil)]
+        manager.selection = "a"
+        manager.mount = "/Volumes/Work/website"
+        manager.sshKeys = true
+        manager.lima = .homebrew(command: "brew install lima", outdated: false)
+        try render(manager, "sandbox-lima-homebrew")
+        manager.lima = .manual(outdated: false)
+        try render(manager, "sandbox-lima-manual")
+        manager.lima = .ready
+        try render(manager, "sandbox-form")
+        var box = fixture(SandboxFixture()).1
+        box.mount = "/Volumes/Work/app"
+        manager.boxes = [box]
+        manager.page = .box(box.device)
+        manager.current = box
+        manager.step = .ubuntu
+        manager.checks = SandboxDependency.guest
+        for i in manager.checks.indices { manager.checks[i].state = i < 20 ? .verified : i == 20 ? .installing : .missing }
+        manager.message = "Installing xdotool…"
+        manager.work = Task {}
+        try render(manager, "sandbox-progress")
+        manager.step = .login
+        manager.awaitingLogin = true
+        try render(manager, "sandbox-login")
+        manager.work = nil; manager.awaitingLogin = false; manager.current = nil; manager.step = .agents
+        manager.boxes[0].configured = true
+        manager.states[box.id] = "Running"
+        manager.agents = [.init(id: box.id, name: box.name, lastSeen: Date(), device: box.device.uuidString, heartbeat: Date())]
+        try render(manager, "sandbox-running")
+    }
+
+    private func render(_ manager: SandboxManager, _ name: String) throws {
+        let size = NSSize(width: 880, height: 900)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        let view = NSHostingView(rootView: SandboxWorkspace(manager: manager, live: false))
+        window.contentView = view; defer { window.contentView = nil }
+        window.setContentSize(size)
+        view.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        XCTAssertGreaterThan(png.count, 5000)
+        if let directory = ProcessInfo.processInfo.environment["TSQ_UI_ARTIFACTS"] {
+            try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+        }
     }
 
     func testRealHostChecksAreReadOnly() async throws {

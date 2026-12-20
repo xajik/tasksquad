@@ -13,10 +13,21 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     let device: UUID
     var configured = false
     var takeoverApproved = false
+    /// Canonical path of a folder the user chose to share. Nil uses a managed folder under `root`.
+    var mount: String?
+    /// Whether programs in the VM may use the Mac's SSH agent. The keys themselves stay on the Mac.
+    var sshKeys: Bool?
+    var cpus: Int?
+    var memory: Int?
+    var disk: Int?
+    /// Optional tools to install, by `SandboxDependency.id`.
+    var extras: [String]?
+
+    static let guestAgent = "/var/tmp/tsq-ssh-agent.sock"
 
     var vm: String { "tsq-" + device.uuidString.prefix(12).lowercased() }
     static var root: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".tsq/sandbox") }
-    var workspace: URL { Self.root.appendingPathComponent(folder) }
+    var workspace: URL { mount.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Self.root.appendingPathComponent(folder) }
     var path: [String] { ["teams", team, "sandboxes", id] }
 
     static func slug(_ name: String) -> String {
@@ -24,7 +35,44 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         return clean.isEmpty ? "agent" : String(clean.prefix(48))
     }
 
+    /// Returns the canonical path of a folder that is safe to share with a VM whose agent runs unattended as root.
+    static func shareable(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> String {
+        func canonical(_ url: URL) throws -> String? { try url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath }
+        guard let path = try? canonical(url), let home = try canonical(home),
+              try URL(fileURLWithPath: path).resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else {
+            throw ConfigurationError("The folder \(url.path) is missing. Reconnect its disk or restore it, then retry.")
+        }
+        guard FileManager.default.isWritableFile(atPath: path) else {
+            throw ConfigurationError("You don't have permission to write to \(path).")
+        }
+        guard !path.contains("{{"), !path.contains(where: \.isNewline) else {
+            throw ConfigurationError("Choose a folder without template expressions or line breaks in its path.")
+        }
+        let managed = home + "/.tsq/sandbox/"
+        let allowed: Bool
+        if path.hasPrefix(home + "/") {
+            // Hidden folders and Library hold this Mac's credentials and app data.
+            let top = path.dropFirst(home.count + 1).prefix { $0 != "/" }
+            allowed = path.hasPrefix(managed) || !(top.hasPrefix(".") || top == "Library")
+        } else {
+            allowed = path.hasPrefix("/Volumes/") && !overlaps(path, home)
+        }
+        guard allowed else {
+            throw ConfigurationError("Choose a project folder inside your home folder or on an external disk. Your whole home folder, hidden folders, Library and system folders can't be shared.")
+        }
+        return path
+    }
+
+    static func overlaps(_ a: String, _ b: String) -> Bool { (a + "/").hasPrefix(b + "/") || (b + "/").hasPrefix(a + "/") }
+
     func prepareWorkspace() throws {
+        if let mount {
+            // Never create a chosen folder, and refuse one since replaced by a link to somewhere else.
+            guard try Self.shareable(workspace) == mount else {
+                throw ConfigurationError("The shared folder \(mount) now points to a different location. Restore it, then retry.")
+            }
+            return
+        }
         let fm = FileManager.default
         try fm.createDirectory(at: workspace, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         guard Self.slug(folder) == folder || folder.hasPrefix(Self.slug(name) + "-"),
@@ -35,12 +83,17 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     }
 
     func yaml() throws -> String {
-        let location = String(decoding: try JSONEncoder().encode(workspace.path), as: UTF8.self)
+        func quoted(_ path: String) throws -> String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            return String(decoding: try encoder.encode(path), as: UTF8.self)
+        }
+        let location = try quoted(workspace.path)
         return """
         vmType: vz
-        cpus: 4
-        memory: 8GiB
-        disk: 50GiB
+        cpus: \(cpus ?? 4)
+        memory: \(memory ?? 8)GiB
+        disk: \(disk ?? 50)GiB
         images:
           - location: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-arm64.img
             arch: aarch64
@@ -62,6 +115,9 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
           - guestPort: 6080
             hostIP: "127.0.0.1"
             hostPort: \(port)
+          - guestSocket: \(Self.guestAgent)
+            hostSocket: \(try quoted(SandboxRunner.agentLinks.appendingPathComponent(vm + ".sock").path))
+            reverse: true
           - guestPortRange: [1, 65535]
             ignore: true
         """
@@ -70,7 +126,36 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     var loginCheck: String { provider == "codex" ? "codex login status" : "claude auth status" }
     var login: [String] { provider == "codex" ? ["codex", "login", "--device-auth"] : ["claude", "auth", "login"] }
 
-    static let setup = """
+    /// Writes the machine guide. A managed folder gets it as workspace files; a chosen folder is
+    /// the user's own project, so its guide stays inside the VM.
+    private var guide: String {
+        let fill = "s/<Project>/TaskSquad/g;s/<machine>/sandbox/g;s|http://<machine-host>:6080/vnc.html|the TaskSquad Browser button|g;" +
+            "s/<repo>/project/g;s/<owner>/your-account/g;s/both logged in/selected provider signed in/g"
+        guard mount == nil else {
+            return """
+            if ! test -e /root/.tasksquad/provisioned; then
+              sed -e 's| (clone of github.com/<owner>/<repo>)||g;s|/root/workspace/<repo>|/root/workspace|g;s|<repo>/AGENTS.md|/root/workspace/AGENTS.md|g' \\
+                  -e '\(fill)' /opt/AGENTS.md > /root/.codex/AGENTS.md
+              cp /root/.codex/AGENTS.md /root/.claude/CLAUDE.md
+              memory add "TaskSquad sandbox provisioned" --kind work --tags setup
+              touch /root/.tasksquad/provisioned
+            fi
+            """
+        }
+        return """
+        cd /root/workspace
+        if ! test -e AGENTS.md && ! test -L AGENTS.md; then
+          sed -e '\(fill)' /opt/AGENTS.md > AGENTS.md
+        fi
+        test -e CLAUDE.md || test -L CLAUDE.md || ln -s AGENTS.md CLAUDE.md
+        if ! test -e SANDBOX.md && ! test -L SANDBOX.md; then
+          echo 'Ubuntu sandbox provisioned by TaskSquad. Manage or remove this VM from Agents on the Mac. Workspace files are shared.' > SANDBOX.md
+          memory add "TaskSquad sandbox provisioned" --kind work --tags setup
+        fi
+        """
+    }
+
+    var setup: String { """
     install -d -m 700 /root/.tasksquad /root/.claude /root/.codex /root/.ssh
     mkdir -p /root/worktrees /etc/systemd/system/tsq.service.d
     test -e /root/.claude/settings.json || echo '{"skipDangerousModePermissionPrompt":true}' > /root/.claude/settings.json
@@ -79,16 +164,13 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     getent group agentmem || groupadd agentmem
     install -d -m 2775 -g agentmem /var/lib/agent-memory
     memory info
-    cd /root/workspace
-    if ! test -e AGENTS.md && ! test -L AGENTS.md; then
-      sed -e 's/<Project>/TaskSquad/g;s/<machine>/sandbox/g;s|http://<machine-host>:6080/vnc.html|the TaskSquad Browser button|g' \
-          -e 's/<repo>/project/g;s/<owner>/your-account/g;s/both logged in/selected provider signed in/g' /opt/AGENTS.md > AGENTS.md
-    fi
-    test -e CLAUDE.md || test -L CLAUDE.md || ln -s AGENTS.md CLAUDE.md
-    if ! test -e SANDBOX.md && ! test -L SANDBOX.md; then
-      echo 'Ubuntu sandbox provisioned by TaskSquad. Manage or remove this VM from Agents on the Mac. Workspace files are shared.' > SANDBOX.md
-      memory add "TaskSquad sandbox provisioned" --kind work --tags setup
-    fi
+    # Shared files keep the Mac user's owner ID, which git run by root would otherwise reject.
+    git config --system --replace-all safe.directory '*'
+    # Used while the Mac shares its SSH agent. Otherwise the socket refuses connections and ssh moves on.
+    mkdir -p /etc/ssh/ssh_config.d
+    printf 'Host *\\n  IdentityAgent \(Self.guestAgent)\\n  StrictHostKeyChecking accept-new\\n' > /etc/ssh/ssh_config.d/tasksquad.conf
+    echo 'export SSH_AUTH_SOCK=\(Self.guestAgent)' > /etc/profile.d/tasksquad-ssh.sh
+    \(guide)
     cat > /etc/systemd/system/tsq.service.d/sandbox.conf <<'UNIT'
     [Unit]
     RequiresMountsFor=/root/workspace
@@ -96,6 +178,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     ExecStartPre=/usr/bin/mountpoint -q /root/workspace
     EnvironmentFile=-/etc/environment
     Environment=TSQ_SANDBOX_TOKEN_FILE=/root/.tasksquad/sandbox-token
+    Environment=SSH_AUTH_SOCK=\(Self.guestAgent)
     UNIT
     cat > /etc/systemd/system/tsq-browser.service <<'UNIT'
     [Unit]
@@ -112,7 +195,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     systemctl enable tsq-browser
     systemctl restart tsq-browser
     curl --retry 10 --retry-connrefused --retry-delay 1 -fsS localhost:9222/json/version | jq -e .Browser
-    """
+    """ }
 
     func configure(token: String) throws -> String {
         guard token.hasPrefix("tsq_box_"), token.allSatisfy({ $0.isLetter || $0.isNumber || "_-".contains($0) }),
@@ -164,6 +247,41 @@ struct SandboxRunner: Sendable {
         return (result.code, await output.text)
     }
 
+    /// Lima forwards a fixed link per VM to the guest. The agent's real socket moves at every login,
+    /// so the link is repointed on launch, and removed to stop sharing without restarting the VM.
+    static let agentLinks = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".tsq/ssh-agent")
+    var links = agentLinks
+
+    /// Applies the sandbox's SSH key setting. Returns the Mac agent's socket while sharing.
+    @discardableResult func linkAgent(_ box: SandboxMachine) async throws -> String? {
+        let fm = FileManager.default
+        let link = links.appendingPathComponent(box.vm + ".sock")
+        func unlink() throws {
+            if (try? fm.attributesOfItem(atPath: link.path)) != nil { try fm.removeItem(at: link) }
+        }
+        guard box.sshKeys == true else { try unlink(); return nil }
+        // ssh_config can name another agent, such as 1Password's.
+        let config = try await run(["/usr/bin/ssh", "-G", "github.com"]).1
+        let named = config.split(separator: "\n").first { $0.hasPrefix("identityagent ") }
+            .map { $0.dropFirst("identityagent ".count).trimmingCharacters(in: CharacterSet(charactersIn: " \"")) }
+        let login = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
+        let socket = named.map { ($0 as NSString).expandingTildeInPath }.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? login
+        guard let socket, named != "none", fm.fileExists(atPath: socket) else {
+            try unlink()
+            throw ConfigurationError("No SSH agent is running on this Mac. Start one, then share your SSH keys again.")
+        }
+        if (try? fm.destinationOfSymbolicLink(atPath: link.path)) != socket {
+            try fm.createDirectory(at: links, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try unlink()
+            try fm.createSymbolicLink(atPath: link.path, withDestinationPath: socket)
+        }
+        return socket
+    }
+
+    func agentHasKeys(_ socket: String) async throws -> Bool {
+        try await run(["SSH_AUTH_SOCK=" + socket, "/usr/bin/ssh-add", "-l"]).0 == 0
+    }
+
     static let path = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     private func run(_ args: [String], input: String? = nil) async throws -> (Int32, String) {
         try Task.checkCancellation()
@@ -201,6 +319,8 @@ struct SandboxRunner: Sendable {
 
     func start(_ box: SandboxMachine, create: Bool) async throws {
         try box.prepareWorkspace()
+        // Keys are optional, so a missing agent must not keep the sandbox from starting.
+        do { try await linkAgent(box) } catch is ConfigurationError {}
         let state = try await status(box)
         if state == "Missing" {
             guard create else { throw ConfigurationError("VM missing. Resume setup to recreate it.") }
