@@ -58,9 +58,16 @@ import CryptoKit
     }
     private func chooseProject(_ name: String) {
         let menu = app.buttons["switch-project"]
-        if menu.waitForExistence(timeout: 5) { menu.tap() } else { navigate("nav-projects") }
+        let usesMenu = menu.waitForExistence(timeout: 5)
+        if usesMenu { menu.tap() } else { navigate("nav-projects") }
         let project = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-' AND label CONTAINS %@", name)).firstMatch
         XCTAssertTrue(project.waitForExistence(timeout: 5)); project.tap()
+        guard usesMenu else { return }
+        // A slow simulator can drop a tap while the menu is still opening. Tap
+        // again only while the menu is open, then require the switch to show.
+        for _ in 0..<2 where !project.waitForNonExistence(timeout: 3) { if project.isHittable { project.tap() } }
+        let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Project: " + name), object: menu)
+        XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 5), .completed, "Project did not switch to \(name)")
     }
     private func section(_ name: String) {
         let library = ["Skills", "Sub-agents", "Commands"].contains(name)
@@ -406,6 +413,7 @@ import CryptoKit
     }
     func test18UtilityBackAndRecordActionsStayReachable() async throws {
         try await launch()
+        let phone = compact // Read here: record screens hide the tab bar.
         XCTAssertTrue(app.buttons["create-item"].isHittable)
         navigate("nav-account")
         XCTAssertTrue(app.navigationBars["Account"].waitForExistence(timeout: 5))
@@ -420,7 +428,7 @@ import CryptoKit
         XCTAssertTrue(app.buttons["Delete Task"].exists)
         app.buttons["Forward to Agent…"].tap()
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5)); app.buttons["Cancel"].tap()
-        if compact { back() }
+        if phone { back() }
         chooseProject("Empty project")
         XCTAssertTrue(app.staticTexts["No tasks yet"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["reply-task"].exists)
