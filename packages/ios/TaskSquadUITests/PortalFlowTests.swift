@@ -56,16 +56,20 @@ import CryptoKit
             if opened, !["nav-projects", "nav-account"].contains(identifier), app.descendants(matching: .any)[identifier].firstMatch.exists, toggle.exists, toggle.isHittable { toggle.tap() }
         }
     }
+    /// Taps an item in an open menu. A slow simulator can drop a tap while the
+    /// menu is still opening, so tap again, but only while the menu is open.
+    private func pick(_ item: XCUIElement) {
+        XCTAssertTrue(item.waitForExistence(timeout: 5)); item.tap()
+        for _ in 0..<2 where !item.waitForNonExistence(timeout: 3) { if item.isHittable { item.tap() } }
+        XCTAssertFalse(item.exists, "Menu stayed open")
+    }
     private func chooseProject(_ name: String) {
         let menu = app.buttons["switch-project"]
         let usesMenu = menu.waitForExistence(timeout: 5)
         if usesMenu { menu.tap() } else { navigate("nav-projects") }
         let project = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'project-' AND label CONTAINS %@", name)).firstMatch
-        XCTAssertTrue(project.waitForExistence(timeout: 5)); project.tap()
-        guard usesMenu else { return }
-        // A slow simulator can drop a tap while the menu is still opening. Tap
-        // again only while the menu is open, then require the switch to show.
-        for _ in 0..<2 where !project.waitForNonExistence(timeout: 3) { if project.isHittable { project.tap() } }
+        guard usesMenu else { XCTAssertTrue(project.waitForExistence(timeout: 5)); project.tap(); return }
+        pick(project)
         let switched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Project: " + name), object: menu)
         XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 5), .completed, "Project did not switch to \(name)")
     }
@@ -89,12 +93,11 @@ import CryptoKit
         return matches.firstMatch
     }
     private func create() { let button = app.buttons["create-item"]; XCTAssertTrue(button.waitForExistence(timeout: 5)); XCTAssertTrue(button.isHittable); button.tap() }
-    private func attachImage() { app.buttons["attach-images"].tap(); app.buttons["Attach test image"].tap() }
+    private func attachImage() { app.buttons["attach-images"].tap(); pick(app.buttons["Attach test image"]) }
     private func agent() {
         let field = app.buttons["field-agent_id"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap()
-        let option = app.buttons["Fixture Agent"]
-        XCTAssertTrue(option.waitForExistence(timeout: 5)); option.tap()
+        pick(app.buttons["Fixture Agent"])
         // Wait for the menu to close and the choice to show before moving on.
         let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Fixture Agent' OR value CONTAINS 'Fixture Agent'"), object: field)
         _ = XCTWaiter.wait(for: [chosen], timeout: 3)
@@ -603,10 +606,10 @@ import CryptoKit
         try await launch()
         assertFits(app.buttons["switch-project"])
         app.buttons["switch-project"].tap()
-        app.buttons["project-empty"].tap()
+        pick(app.buttons["project-empty"])
         XCTAssertTrue(app.staticTexts["No tasks yet"].waitForExistence(timeout: 5))
         app.buttons["switch-project"].tap()
-        app.buttons["project-demo"].tap()
+        pick(app.buttons["project-demo"])
         XCTAssertTrue(record("task").waitForExistence(timeout: 5))
         screenshot("32-project-switcher")
     }
@@ -616,10 +619,10 @@ import CryptoKit
         type("subject", "Scheduled review"); agent(); type("body", "Review the project")
         XCTAssertFalse(app.buttons["schedule-weekday"].exists)
         XCTAssertFalse(app.buttons["schedule-monthday"].exists)
-        app.buttons["field-frequency"].tap(); app.buttons["Weekly"].tap()
+        app.buttons["field-frequency"].tap(); pick(app.buttons["Weekly"])
         XCTAssertTrue(app.buttons["schedule-weekday"].exists)
         XCTAssertFalse(app.buttons["schedule-monthday"].exists)
-        app.buttons["field-frequency"].tap(); app.buttons["Monthly"].tap()
+        app.buttons["field-frequency"].tap(); pick(app.buttons["Monthly"])
         XCTAssertFalse(app.buttons["schedule-weekday"].exists)
         scrollTo(app.buttons["schedule-monthday"])
         screenshot("33-schedule-fields")
