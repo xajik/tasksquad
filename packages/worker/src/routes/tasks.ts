@@ -6,6 +6,7 @@ import { bumpInboxVersion } from '../inbox_version.js'
 import { TaskStatus, AgentStatus, SessionStatus, AgentMode, MessageType } from '../statuses.js'
 import { onTaskDone, makePlannerEngine } from '../planner/hook.js'
 import type { VerdictSource } from '../planner/types.js'
+import { closeStepsFor } from './sandboxes.js'
 import { storeAttachments, ATTACHMENT_MAX_PER_MESSAGE, ATTACHMENT_MAX_BYTES, ATTACHMENT_MIME_ALLOWLIST } from './helpers.js'
 
 async function requireMember(db: D1Database, teamId: string, userId: string): Promise<boolean> {
@@ -218,9 +219,9 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
 
   // Verify agent belongs to team
   const agent = await env.DB
-    .prepare('SELECT id FROM agents WHERE id = ? AND team_id = ?')
+    .prepare('SELECT id, sandbox_id FROM agents WHERE id = ? AND team_id = ?')
     .bind(agent_id, team_id)
-    .first<{ id: string }>()
+    .first<{ id: string; sandbox_id: string | null }>()
   if (!agent) return err('agent_not_found', 404)
 
   const taskId = ulid()
@@ -230,9 +231,8 @@ export async function create(req: Request, env: Env, _ctx: unknown, auth: AuthCo
 
   const autoCloseVal = auto_close ? 1 : 0
   const settingsVal = save_tokens ? JSON.stringify({ save_tokens }) : null
-  const closeStepsVal = close_steps?.length
-    ? JSON.stringify(close_steps)
-    : JSON.stringify(await defaultCloseSteps(env.DB, team_id))
+  const closeStepsVal = JSON.stringify(closeStepsFor(!!agent.sandbox_id,
+    close_steps?.length ? close_steps : await defaultCloseSteps(env.DB, team_id)))
 
   if (isScheduled) {
     await env.DB.batch([

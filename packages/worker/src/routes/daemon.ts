@@ -5,6 +5,7 @@ import { bumpInboxVersion } from '../inbox_version.js'
 import { ulid } from 'ulidx'
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { closeStepsFor, isSandboxed } from './sandboxes.js'
 import { json, err, sandboxAuth, withDaemonBatchAuth, withFirebaseAuth } from '../auth.js'
 import type { Env, DaemonContext } from '../types.js'
 import { importMasterKey, unwrapDEK, exportKey } from '../crypto.js'
@@ -1405,6 +1406,6 @@ async function captureGraphResult(env: Env, sessionId: string, agentId: string, 
   // Held open: the daemon runs the end-of-session steps one by one, then closes the session itself.
   const held = hold && !!(await env.DB.prepare("SELECT 1 AS x FROM sessions WHERE id=? AND status='running'").bind(sessionId).first())
     && !!(await env.DB.prepare("SELECT 1 AS x FROM graph_attempts WHERE id=? AND status='completed'").bind(attempt.id).first())
-  if (held) return json({ok:true,close:false,close_steps:SESSION_END_STEPS,session_id:sessionId,message_id:result?.id??null,graph_result:true})
+  if (held) return json({ok:true,close:false,close_steps:closeStepsFor(await isSandboxed(env.DB,agentId),SESSION_END_STEPS),session_id:sessionId,message_id:result?.id??null,graph_result:true})
   return json({ok:true,close:true,session_id:sessionId,message_id:result?.id??null,graph_result:true})
 }

@@ -5,6 +5,18 @@ const available = `sandbox_id IS NULL AND (last_seen IS NULL OR last_seen < ?)
   AND NOT EXISTS (SELECT 1 FROM sessions WHERE agent_id = agents.id AND closed_at IS NULL)
   AND NOT EXISTS (SELECT 1 FROM portals WHERE agent_id = agents.id AND status = 'running')`
 
+// A sandbox token may not publish skills (see daemonRoute), so a sandbox agent never gets the
+// end-of-session step whose only job is to publish one: it would always end in a 403.
+export const SKILL_PUBLISH_STEP = '/tsq-end-session-learning'
+
+export function closeStepsFor(sandboxed: boolean, steps: string[]): string[] {
+  return sandboxed ? steps.filter(step => step.trim().split(/\s+/)[0] !== SKILL_PUBLISH_STEP) : steps
+}
+
+export async function isSandboxed(db: D1Database, agentId: string): Promise<boolean> {
+  return !!(await db.prepare('SELECT 1 AS x FROM agents WHERE id=? AND sandbox_id IS NOT NULL').bind(agentId).first())
+}
+
 // GET /teams/:teamId/sandboxes, PUT or DELETE /teams/:teamId/sandboxes/:agentId
 export async function manage(req: Request, env: Env, _: unknown, auth: AuthContext) {
   const [, , team, , agent] = new URL(req.url).pathname.split('/')

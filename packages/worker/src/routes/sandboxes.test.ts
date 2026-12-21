@@ -3,7 +3,8 @@ import { db, fixture, setupGraphHarness, teardownGraphHarness } from '../graph/t
 import { sql } from '../graph/store.js'
 import { mintCliToken, withDaemonAgentAuth, withDaemonBatchAuth } from '../auth.js'
 import { batchHeartbeat } from './daemon.js'
-import { manage } from './sandboxes.js'
+import { closeStepsFor, manage } from './sandboxes.js'
+import { create } from './tasks.js'
 import type { Env } from '../types.js'
 
 beforeAll(setupGraphHarness, 30_000)
@@ -63,4 +64,24 @@ it('binds credentials to one agent and preserves mixed heartbeat ordering', asyn
   expect(await withDaemonAgentAuth(request(rotated.token), env)).toMatchObject({ status: 401 })
   expect(await withDaemonAgentAuth(request(token), env)).toMatchObject({ status: 401 })
   expect(await withDaemonAgentAuth(request(normal), env)).toMatchObject({ agentId: agent })
+})
+
+it('never gives a sandbox agent the skill-publishing close step its token cannot complete', async () => {
+  const { call, agent, user, team } = await setup()
+  const env = { DB: db, POLL_CACHE: { get: async () => null, put: async () => {} } } as unknown as Env
+  const send = async (close_steps?: string[]) => {
+    const res = await create(new Request('https://fixture/tasks', {
+      method: 'POST', body: JSON.stringify({ agent_id: agent, team_id: team, subject: 'check', body: 'x', close_steps }),
+    }), env, {}, { userId: user, uid: user, email: '', plan: 'free' })
+    const { id } = await res.json<{ id: string }>()
+    const row = await sql(db, 'SELECT close_steps FROM tasks WHERE id=?', id).first<{ close_steps: string }>()
+    return JSON.parse(row!.close_steps) as string[]
+  }
+  expect(await send(['/tsq-end-session-learning', '/tsq-memory'])).toEqual(['/tsq-end-session-learning', '/tsq-memory'])
+  await sql(db, 'UPDATE agents SET last_seen=1 WHERE id=?', agent).run()
+  expect((await call('PUT', undefined, true)).status).toBe(200)
+  expect(await send(['/tsq-end-session-learning', '/tsq-memory'])).toEqual(['/tsq-memory'])
+  expect(await send()).not.toContain('/tsq-end-session-learning')
+  expect(closeStepsFor(true, ['  /tsq-end-session-learning now', '/tsq-cleanup'])).toEqual(['/tsq-cleanup'])
+  expect(closeStepsFor(false, ['/tsq-end-session-learning'])).toEqual(['/tsq-end-session-learning'])
 })
