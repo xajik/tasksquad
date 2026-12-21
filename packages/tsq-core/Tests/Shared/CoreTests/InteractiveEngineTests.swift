@@ -482,6 +482,9 @@ private actor InteractiveWorker {
         sleep 30
         """
         let worker = InteractiveWorker()
+        // No automatic reply: it would resume the task before stop(), which then posts an
+        // "interrupted" session message and races with the image message this test counts.
+        await worker.setManual()
         let errors = AttachErrors()
         let (engine, server, home) = try await makeEngine(script: script, worker: worker, tmux: tmux, errors: { message in Task { await errors.add(message) } })
         defer { try? FileManager.default.removeItem(at: home) }
