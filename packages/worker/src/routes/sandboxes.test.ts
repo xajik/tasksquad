@@ -41,7 +41,8 @@ it('binds credentials to one agent and preserves mixed heartbeat ordering', asyn
   const { token } = await (await call('PUT')).json<{ token: string }>()
   expect(await withDaemonAgentAuth(request(token), env)).toMatchObject({ agentId: agent })
   expect(await withDaemonAgentAuth(request(token, ['other']), env)).toMatchObject({ status: 403 })
-  expect(await withDaemonBatchAuth(request(token), [agent, 'other'], env)).toMatchObject({ status: 403 })
+  expect(await withDaemonBatchAuth(request(token), ['other'], env)).toMatchObject({ status: 403 })
+  expect(await withDaemonBatchAuth(request(token), [agent, 'other'], env)).toMatchObject([{ reserved: false }, { reserved: true }])
   const wrong = new Request('https://fixture/daemon/heartbeat/batch', {
     method: 'POST', headers: { Authorization: 'Bearer ' + token },
     body: JSON.stringify({ agents: [{ id: agent, daemon_device: 'wrong' }] }),
@@ -84,4 +85,67 @@ it('never gives a sandbox agent the skill-publishing close step its token cannot
   expect(await send()).not.toContain('/tsq-end-session-learning')
   expect(closeStepsFor(true, ['  /tsq-end-session-learning now', '/tsq-cleanup'])).toEqual(['/tsq-cleanup'])
   expect(closeStepsFor(false, ['/tsq-end-session-learning'])).toEqual(['/tsq-end-session-learning'])
+})
+
+it('runs several agents on one credential and keeps the others connected when one leaves', async () => {
+  const { request, env, device, agent, user, team } = await setup()
+  const add = async (lastSeen: number | null = null) => {
+    const id = crypto.randomUUID()
+    await sql(db, "INSERT INTO agents(id,team_id,name,status,created_at,last_seen) VALUES(?,?,?,'idle',0,?)", id, team, id, lastSeen).run()
+    return id
+  }
+  const call = (method: string, id: string, body: object = {}, userId = user) =>
+    manage(new Request(`https://fixture/teams/${team}/sandboxes/${id}`, {
+      method, body: method === 'GET' ? undefined : JSON.stringify({ device, ...body }),
+    }), env, {}, { userId, uid: userId, email: '', plan: 'free' })
+  const join = (id: string, body: object = {}, userId = user) => call('PUT', id, { join: true, ...body }, userId)
+  const works = async (token: string, id: string) => !((await withDaemonAgentAuth(request(token, [id]), env)) instanceof Response)
+
+  const second = await add()
+  expect((await join(second)).status, 'nothing to join yet').toBe(409)
+  const { token } = await (await call('PUT', agent)).json<{ token: string }>()
+  expect((await call('PUT', second)).status, 'an occupied sandbox needs a join').toBe(409)
+
+  const outsider = crypto.randomUUID()
+  await sql(db, "INSERT INTO users(id,firebase_uid,email,created_at) VALUES(?,?,?,0)", outsider, outsider, outsider + '@example.com').run()
+  await sql(db, "INSERT INTO team_members(team_id,user_id,role,joined_at) VALUES(?,?,'maintainer',0)", team, outsider).run()
+  expect((await join(second, {}, outsider)).status, "someone else's sandbox").toBe(409)
+  expect((await call('DELETE', second)).status).toBe(200)
+
+  expect(await (await join(second)).json()).toEqual({ joined: true })
+  expect((await join(second)).status, 'repeatable').toBe(200)
+  expect(await works(token, agent)).toBe(true)
+  expect(await works(token, second)).toBe(true)
+
+  const moved = await add(1)
+  expect((await join(moved)).status, 'needs an explicit takeover').toBe(409)
+  await sql(db, 'UPDATE agents SET last_seen=? WHERE id=?', Date.now(), moved).run()
+  expect((await join(moved, { takeover: true })).status, 'online elsewhere').toBe(409)
+  await sql(db, 'UPDATE agents SET last_seen=1 WHERE id=?', moved).run()
+  expect((await join(moved, { takeover: true })).status).toBe(200)
+
+  const wrong = new Request('https://fixture/daemon/heartbeat/batch', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ agents: [{ id: agent, daemon_device: device }, { id: second, daemon_device: 'wrong' }] }),
+  })
+  expect((await batchHeartbeat(wrong, env, {})).status).toBe(403)
+
+  await call('DELETE', second)
+  await sql(db, 'DELETE FROM agents WHERE id=?', second).run()
+  const beat = await batchHeartbeat(request(token, [second, agent, moved]), env, {})
+  expect(beat.status).toBe(200)
+  const { agents } = await beat.json<{ agents: { agent_id: string, stop_pulling?: boolean }[] }>()
+  expect(agents.map(a => [a.agent_id, !!a.stop_pulling])).toEqual([[second, true], [agent, false], [moved, false]])
+
+  const task = crypto.randomUUID()
+  await sql(db, "INSERT INTO tasks(id,team_id,agent_id,sender_id,subject,status,created_at) VALUES(?,?,?,?,'x','running',0)", task, team, moved, user).run()
+  await sql(db, "INSERT INTO sessions(id,task_id,agent_id,status,started_at) VALUES(?,?,?,'running',0)", task, task, moved).run()
+  const listed = await (await call('GET', agent)).json<{ agents: { id: string, busy: number }[] }>()
+  expect(listed.agents.find(a => a.id === moved)?.busy).toBe(1)
+  expect(listed.agents.find(a => a.id === agent)?.busy).toBe(0)
+
+  const rotated = await (await call('PUT', moved)).json<{ token: string }>()
+  expect(await works(token, agent)).toBe(false)
+  expect(await works(rotated.token, agent)).toBe(true)
+  expect(await works(rotated.token, moved)).toBe(true)
 })

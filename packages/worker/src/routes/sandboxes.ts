@@ -1,9 +1,9 @@
 import { err, json, sha256 } from '../auth.js'
 import type { AuthContext, Env } from '../types.js'
 
-const available = `sandbox_id IS NULL AND (last_seen IS NULL OR last_seen < ?)
-  AND NOT EXISTS (SELECT 1 FROM sessions WHERE agent_id = agents.id AND closed_at IS NULL)
-  AND NOT EXISTS (SELECT 1 FROM portals WHERE agent_id = agents.id AND status = 'running')`
+const busy = `(EXISTS (SELECT 1 FROM sessions WHERE agent_id = agents.id AND closed_at IS NULL)
+  OR EXISTS (SELECT 1 FROM portals WHERE agent_id = agents.id AND status = 'running'))`
+const available = `sandbox_id IS NULL AND (last_seen IS NULL OR last_seen < ?) AND NOT ${busy}`
 
 // A sandbox token may not publish skills (see daemonRoute), so a sandbox agent never gets the
 // end-of-session step whose only job is to publish one: it would always end in a 403.
@@ -25,12 +25,12 @@ export async function manage(req: Request, env: Env, _: unknown, auth: AuthConte
   if (!member) return err('forbidden', 403)
   const cutoff = Date.now() - 300_000
   if (req.method === 'GET') {
-    const rows = await env.DB.prepare(`SELECT id,name,last_seen,sandbox_id,sandbox_seen
+    const rows = await env.DB.prepare(`SELECT id,name,last_seen,sandbox_id,sandbox_seen,${busy} AS busy
       FROM agents WHERE team_id=? AND (sandbox_id IS NOT NULL OR (${available})) ORDER BY name`)
       .bind(team, cutoff).all()
     return json({ agents: rows.results })
   }
-  const body = await req.json<{ device?: string, takeover?: boolean }>().catch(() => null)
+  const body = await req.json<{ device?: string, takeover?: boolean, join?: boolean }>().catch(() => null)
   const device = body?.device
   if (typeof device !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(device)) return err('invalid_device', 400)
   if (req.method === 'DELETE') {
@@ -40,13 +40,33 @@ export async function manage(req: Request, env: Env, _: unknown, auth: AuthConte
       .bind(agent, team, device).run()
     return json({ ok: true })
   }
-  // Repeating a request after an interrupted install rotates the credential for the same owner/device.
+  const takeover = body?.takeover === true ? 1 : 0
+  if (body?.join === true) {
+    // Adds an agent to a sandbox that already runs others. It takes over their credential, so they stay connected.
+    const joined = await env.DB.prepare(`UPDATE agents SET sandbox_id=?1,sandbox_owner=?2,sandbox_seen=NULL,
+      sandbox_hash=(SELECT s.sandbox_hash FROM agents s WHERE s.sandbox_id=?1 AND s.sandbox_owner=?2 AND s.team_id=?4 LIMIT 1)
+      WHERE id=?3 AND team_id=?4
+      AND EXISTS (SELECT 1 FROM agents s WHERE s.sandbox_id=?1 AND s.sandbox_owner=?2 AND s.team_id=?4)
+      AND ((${available.replace('?', '?5')} AND (last_seen IS NULL OR ?6=1)) OR (sandbox_id=?1 AND sandbox_owner=?2))`)
+      .bind(device, auth.userId, agent, team, cutoff, takeover).run()
+    return joined.meta.changes ? json({ joined: true }) : err('agent_unavailable', 409)
+  }
+  // Repeating a request after an interrupted install rotates the credential for the same owner/device,
+  // for every agent in the sandbox at once. A new agent only gets into an occupied sandbox by joining.
   const token = 'tsq_box_' + crypto.randomUUID() + crypto.randomUUID()
-  const claim = await env.DB.prepare(`UPDATE agents SET sandbox_id=?,sandbox_owner=?,sandbox_hash=?,sandbox_seen=NULL
-    WHERE id=? AND team_id=? AND ((${available} AND (last_seen IS NULL OR ?=1))
-      OR (sandbox_id=? AND sandbox_owner=?))`)
-    .bind(device, auth.userId, await sha256(token), agent, team, cutoff, body?.takeover === true ? 1 : 0,
-      device, auth.userId).run()
+  const hash = await sha256(token)
+  const [claim] = await env.DB.batch([
+    env.DB.prepare(`UPDATE agents SET sandbox_id=?1,sandbox_owner=?2,sandbox_hash=?7,sandbox_seen=NULL
+      WHERE id=?3 AND team_id=?4
+      AND ((${available.replace('?', '?5')} AND (last_seen IS NULL OR ?6=1)
+          AND NOT EXISTS (SELECT 1 FROM agents s WHERE s.sandbox_id=?1))
+        OR (sandbox_id=?1 AND sandbox_owner=?2))`)
+      .bind(device, auth.userId, agent, team, cutoff, takeover, hash),
+    env.DB.prepare(`UPDATE agents SET sandbox_hash=?1,sandbox_seen=NULL
+      WHERE sandbox_id=?2 AND sandbox_owner=?3 AND team_id=?4 AND id<>?5
+      AND EXISTS (SELECT 1 FROM agents s WHERE s.id=?5 AND s.sandbox_hash=?1)`)
+      .bind(hash, device, auth.userId, team, agent),
+  ])
   if (!claim.meta.changes) return err('agent_unavailable', 409)
   return new Response(JSON.stringify({ token }), {
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },

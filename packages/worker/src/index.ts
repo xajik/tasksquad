@@ -55,7 +55,7 @@ function libraryRoute(handler: FirebaseHandler, table: 'skills' | 'commands' | '
     if (!box) return firebaseRoute(handler)(req, env, ctx)
     const url = new URL(req.url)
     if (url.pathname.startsWith('/daemon/user/')) {
-      if (url.searchParams.get('agent_id') !== box.agentId) return err('forbidden', 403)
+      if (!box.agentIds.includes(url.searchParams.get('agent_id') ?? '')) return err('forbidden', 403)
     } else {
       const accessible = await env.DB.prepare(`SELECT 1 FROM ${table}
         WHERE id=? AND (is_default=1 OR (team_id=? AND auto_install=1))`)

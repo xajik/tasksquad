@@ -139,15 +139,19 @@ async function upsertUser(db: D1Database, firebaseUid: string, email: string): P
   return { id, plan: 'free' }
 }
 
-export async function sandboxAuth(req: Request, env: Env): Promise<DaemonContext | Response | null> {
+export type SandboxContext = Omit<DaemonContext, 'agentId'> & { agentIds: string[] }
+
+// A sandbox's credential stands for every agent in it.
+export async function sandboxAuth(req: Request, env: Env): Promise<SandboxContext | Response | null> {
   const header = req.headers.get('Authorization')
   if (!header?.startsWith('Bearer tsq_box_')) return null
-  const row = await env.DB.prepare(`SELECT a.id,a.team_id,a.sandbox_id,a.sandbox_owner FROM agents a
+  const { results } = await env.DB.prepare(`SELECT a.id,a.team_id,a.sandbox_id,a.sandbox_owner FROM agents a
     JOIN team_members m ON a.team_id=m.team_id AND a.sandbox_owner=m.user_id
     WHERE a.sandbox_hash=? AND m.role IN ('owner','maintainer')`)
-    .bind(await sha256(header.slice(7))).first<{ id: string, team_id: string, sandbox_id: string, sandbox_owner: string }>()
+    .bind(await sha256(header.slice(7))).all<{ id: string, team_id: string, sandbox_id: string, sandbox_owner: string }>()
+  const row = results[0]
   if (!row) return err('invalid_token', 401)
-  return { agentId: row.id, teamId: row.team_id, userId: row.sandbox_owner, tokenId: row.sandbox_id }
+  return { agentIds: results.map(r => r.id), teamId: row.team_id, userId: row.sandbox_owner, tokenId: row.sandbox_id }
 }
 
 // withDaemonAgentAuth authenticates a daemon request using a Firebase ID token
@@ -159,7 +163,11 @@ export async function withDaemonAgentAuth(
 ): Promise<DaemonContext | Response> {
   const box = await sandboxAuth(req, env)
   if (box instanceof Response) return box
-  if (box) return box.agentId === req.headers.get('X-TSQ-Agent') ? box : err('forbidden', 403)
+  if (box) {
+    const { agentIds, ...rest } = box
+    const agentId = req.headers.get('X-TSQ-Agent')
+    return agentId && agentIds.includes(agentId) ? { ...rest, agentId } : err('forbidden', 403)
+  }
   const firebaseResult = await withFirebaseAuth(req, env)
   if (firebaseResult instanceof Response) return firebaseResult
 
@@ -201,7 +209,13 @@ export async function withDaemonBatchAuth(
 ): Promise<DaemonContext[] | Response> {
   const box = await sandboxAuth(req, env)
   if (box instanceof Response) return box
-  if (box) return agentIds.length === 1 && agentIds[0] === box.agentId ? [box] : err('forbidden', 403)
+  if (box) {
+    // An agent that was deleted or removed from the sandbox stays in its config until the daemon
+    // restarts. Tell that one to stop, without taking the others offline.
+    const { agentIds: members, ...rest } = box
+    if (!agentIds.some(id => members.includes(id))) return err('forbidden', 403)
+    return agentIds.map(agentId => ({ ...rest, agentId, reserved: !members.includes(agentId) }))
+  }
   const firebaseResult = await withFirebaseAuth(req, env)
   if (firebaseResult instanceof Response) return firebaseResult
 

@@ -488,7 +488,7 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
   const requested = original.map(e => e.id)
   const contexts = await withDaemonBatchAuth(req, requested, env)
   if (contexts instanceof Response) return contexts
-  if (contexts[0]?.tokenId && original[0].daemon_device !== contexts[0].tokenId) return err('wrong_device', 403)
+  if (contexts.some((c, i) => c.tokenId && original[i].daemon_device !== c.tokenId)) return err('wrong_device', 403)
   // Old hosts may still poll several agents. Preserve response positions while
   // excluding reassigned agents from all state updates and task delivery.
   const blocked = (id: string) => ({ agent_id: id, ok: true, stop_pulling: true })
@@ -1346,8 +1346,8 @@ export async function sessionState(req: Request, env: Env, _ctx: unknown): Promi
     JOIN tasks t ON t.id = s.task_id
     JOIN agents a ON a.id = s.agent_id
     JOIN team_members m ON m.team_id = a.team_id AND m.user_id = ?
-    WHERE s.id IN (${placeholders}) ${box ? 'AND s.agent_id=?' : ''}
-  `).bind(authResult.userId, ...sessions, ...(box ? [box.agentId] : [])).all<{ id: string; task_id: string; session_status: string; task_status: string }>()
+    WHERE s.id IN (${placeholders}) ${box ? 'AND s.agent_id IN (SELECT value FROM json_each(?))' : ''}
+  `).bind(authResult.userId, ...sessions, ...(box ? [JSON.stringify(box.agentIds)] : [])).all<{ id: string; task_id: string; session_status: string; task_status: string }>()
 
   const states: Record<string, { task_id: string; task_status: string; session_status: string }> = {}
   for (const row of rows.results) {
