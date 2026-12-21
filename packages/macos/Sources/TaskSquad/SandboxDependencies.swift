@@ -99,6 +99,26 @@ struct SandboxDependency: Identifiable, Sendable {
                 rtk init -g --agent claude --auto-patch
                 """),
             .init("No Codex hook to trust", "! grep -qs 'rtk hook codex' /root/.codex/hooks.json", "rtk init -g --codex --uninstall"),
+            // An agent CLI that opens on a question never reaches its first prompt, and the daemon can't answer for the
+            // user: trust the workspace (and its subfolders) and skip first-run screens, for both providers, the same
+            // way on every machine. The daemon also trusts Codex's folder per run, and skips Codex's hook review.
+            .init("Agent starts without a prompt", """
+                grep -A1 -xF '[projects."/root/workspace"]' /root/.codex/config.toml | grep -qx 'trust_level = "trusted"' &&
+                  jq -e '.skipDangerousModePermissionPrompt == true' /root/.claude/settings.json &&
+                  jq -e '.hasCompletedOnboarding == true and .projects["/root/workspace"].hasTrustDialogAccepted == true' /root/.claude.json
+                """, """
+                umask 077
+                install -d -m 700 /root/.claude /root/.codex
+                grep -qxF '[projects."/root/workspace"]' /root/.codex/config.toml 2>/dev/null ||
+                  printf '\\n[projects."/root/workspace"]\\ntrust_level = "trusted"\\n' >> /root/.codex/config.toml
+                # Merged, because the rtk install may already have written hooks here.
+                f=/root/.claude/settings.json
+                test -s "$f" || echo '{}' > "$f"
+                jq '.skipDangerousModePermissionPrompt = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+                f=/root/.claude.json
+                test -s "$f" || echo '{}' > "$f"
+                jq '.hasCompletedOnboarding = true | .projects["/root/workspace"].hasTrustDialogAccepted = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+                """),
             .init("sqlite-vec", "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'", """
                 python3 -m venv /opt/agent-memory/venv
                 /opt/agent-memory/venv/bin/pip install sqlite-vec

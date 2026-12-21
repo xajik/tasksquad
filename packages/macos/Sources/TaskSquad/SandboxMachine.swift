@@ -126,6 +126,12 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     }
 
     var loginCheck: String { provider == "codex" ? "codex login status" : "claude auth status" }
+
+    /// What a running, connected sandbox needs beyond its installed tools, so a task can start at all.
+    var runtimeChecks: [(String, String)] {
+        [("\(provider == "codex" ? "Codex" : "Claude") login", loginCheck),
+         ("TaskSquad daemon running", "systemctl is-active -q tsq")]
+    }
     var login: [String] { provider == "codex" ? ["codex", "login", "--device-auth"] : ["claude", "auth", "login"] }
 
     static let staleGuide = "grep -qsE '(clone of github.com/your-account/project)|hooks rewrite shell commands to'"
@@ -181,13 +187,6 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     var setup: String { """
     install -d -m 700 /root/.tasksquad /root/.claude /root/.codex /root/.ssh
     mkdir -p /root/worktrees /etc/systemd/system/tsq.service.d
-    # Merged, because the rtk install may already have written hooks here.
-    f=/root/.claude/settings.json
-    test -s "$f" || echo '{}' > "$f"
-    jq '.skipDangerousModePermissionPrompt = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-    grep -qF '[projects."/root/workspace"]' /root/.codex/config.toml 2>/dev/null ||
-      printf '\\n[projects."/root/workspace"]\\ntrust_level = "trusted"\\n' >> /root/.codex/config.toml
-    # An earlier setup gave Codex an rtk hook, which blocks every task until a person trusts it.
     getent group agentmem || groupadd agentmem
     install -d -m 2775 -g agentmem /var/lib/agent-memory
     memory info

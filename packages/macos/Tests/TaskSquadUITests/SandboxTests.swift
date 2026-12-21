@@ -98,9 +98,17 @@ extension SandboxTests {
         }
         let (_, box) = fixture(SandboxFixture())
         XCTAssertTrue(box.setup.contains("loginctl enable-linger root"))
+        // Both agent CLIs must open straight to their prompt: no folder trust, first-run or bypass question.
+        let start = SandboxDependency.guest.first { $0.id == "Agent starts without a prompt" }
+        XCTAssertFalse(start?.optional ?? true, "checked by the health loop and fixed by Repair")
+        for part in [#"trust_level = "trusted""#, "skipDangerousModePermissionPrompt == true",
+                     "hasCompletedOnboarding == true", #".projects["/root/workspace"].hasTrustDialogAccepted == true"#] {
+            XCTAssertTrue(start?.check.contains(part) ?? false, part)
+        }
         // rtk writes hooks into settings.json first, so the flag must be merged, not skipped.
-        XCTAssertTrue(box.setup.contains("jq '.skipDangerousModePermissionPrompt = true'"))
-        XCTAssertFalse(box.setup.contains("test -e /root/.claude/settings.json ||"))
+        XCTAssertTrue(start?.install?.contains("jq '.skipDangerousModePermissionPrompt = true'") ?? false)
+        XCTAssertTrue(start?.install?.contains(#"jq '.hasCompletedOnboarding = true | .projects["/root/workspace"].hasTrustDialogAccepted = true'"#) ?? false)
+        XCTAssertFalse(box.setup.contains("skipDangerousModePermissionPrompt"), "one place applies it")
         // A Codex hook waits for a person to trust it, so unattended Codex tasks must not get one.
         let hooks = SandboxDependency.guest.first { $0.id == "rtk hooks" }
         XCTAssertFalse(hooks?.install?.contains("--codex") ?? true)
@@ -134,8 +142,11 @@ extension SandboxTests {
         manager.states[box.id] = "Running"
         await manager.checkHealth(box)
         XCTAssertEqual(manager.problems[box.id], ["No Codex hook to trust", "Agent guide"])
-        XCTAssertEqual(manager.status(box).title, "Needs repair")
         let script = await scripts.last
+        XCTAssertTrue(script.contains("then echo 'Agent starts without a prompt'; fi"))
+        XCTAssertTrue(script.contains("(\ncodex login status\n)"), "a signed-out provider stalls every task")
+        XCTAssertTrue(script.contains("(\nsystemctl is-active -q tsq\n) >/dev/null 2>&1; then echo 'TaskSquad daemon running'; fi"))
+        XCTAssertEqual(manager.status(box).title, "Needs repair")
         let calls = await scripts.count
         XCTAssertEqual(calls, 1, "one pass, not one VM call per check")
         XCTAssertTrue(script.contains("then echo 'Tools on PATH'; fi"))
