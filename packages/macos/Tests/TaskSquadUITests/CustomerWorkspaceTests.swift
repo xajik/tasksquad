@@ -339,6 +339,27 @@ private actor WorkspaceTransport: HTTPTransport {
         }
     }
 
+    /// This Mac has its own project choice for sandboxes, apart from the main window's.
+    func testSandboxProjectIsChosenApartFromTheMainWindow() async throws {
+        let model = fixture(); await model.restore()
+        XCTAssertEqual(model.sandboxTeam?.id, "team-1")
+        model.selectSandboxTeam("team-2")
+        XCTAssertEqual(model.teamID, "team-1")
+        XCTAssertEqual(try model.sandboxManager().team, "team-2")
+        XCTAssertFalse(CustomerWorkspaceModel.canSetUpSandboxes(try XCTUnwrap(model.sandboxTeam)))
+        model.selectSandboxTeam("team-1"); model.teamID = "team-2"
+        let manager = try model.sandboxManager()
+        XCTAssertEqual(manager.team, "team-1")
+        model.selectSandboxTeam("missing")
+        XCTAssertEqual(model.sandboxTeam?.id, "team-1")
+        // A setup in progress keeps its project.
+        manager.work = Task {}
+        model.selectSandboxTeam("team-2")
+        XCTAssertEqual(model.sandboxTeam?.id, "team-1")
+        XCTAssertTrue(try model.sandboxManager() === manager)
+        manager.work = nil
+    }
+
     func testMainWindowRendersSignedInAndSignedOut() async throws {
         _ = NSApplication.shared
         let control = ControlPanelModel(paths: TaskSquadPaths(home: FileManager.default.temporaryDirectory.appendingPathComponent("tsq-preview-fixture")), loadSavedAccount: false)

@@ -169,7 +169,7 @@ struct ThisMacWindow: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                Text(section == .sandboxes ? "Sandboxes for the selected project." : "Shared by every project on this Mac.").font(Theme.caption).foregroundStyle(.secondary)
+                Text(section == .sandboxes ? "Each sandbox belongs to one project." : "Shared by every project on this Mac.").font(Theme.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210, max: 280)

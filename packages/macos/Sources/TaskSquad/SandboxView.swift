@@ -6,28 +6,55 @@ import TaskSquadPortalUI
 
 extension CustomerWorkspaceModel {
     func openSandbox(agent: String, _ openWindow: OpenWindowAction) {
-        do { try sandboxManager().open(agent: agent) } catch { self.error = error.localizedDescription }
+        selectSandboxTeam(teamID)
+        do {
+            let manager = try sandboxManager()
+            // A setup in another project stays on screen until it ends.
+            if manager.team == teamID { manager.open(agent: agent) }
+        } catch { self.error = error.localizedDescription }
         ThisMacWindow.show(.sandboxes, openWindow)
     }
 }
 
-/// "Sandboxes" in the This Mac window: create a VM for an agent, and manage the current project's.
+/// "Sandboxes" in the This Mac window: create a VM for an agent, and manage those of the project chosen here.
 struct SandboxSection: View {
     @ObservedObject var customer: CustomerWorkspaceModel
 
     var body: some View {
         // This window can open without the main one, which otherwise restores the sign-in.
-        content.task { await customer.restore() }
+        VStack(spacing: 0) {
+            if customer.profile != nil, !customer.teams.isEmpty { projectBar; Divider() }
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .task(id: customer.profile?.id) {
+            await customer.restore()
+            // Keeps the first project shown, so switching in the main window doesn't change it.
+            if let team = customer.sandboxTeam { customer.selectSandboxTeam(team.id) }
+        }
+    }
+
+    private var manager: SandboxManager? { try? customer.sandboxManager() }
+
+    private var projectBar: some View {
+        let busy = manager?.busy == true
+        return HStack {
+            Picker("Project", selection: Binding(get: { (busy ? manager?.team : nil) ?? customer.sandboxTeam?.id ?? "" }, set: customer.selectSandboxTeam)) {
+                ForEach(customer.teams) { Text($0.title).tag($0.id) }
+            }
+            .fixedSize().disabled(busy).accessibilityIdentifier("sandbox-project")
+            .help(busy ? "Wait for the current sandbox operation to finish to switch projects" : "Choose which project's sandboxes to set up")
+            Spacer()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
     @ViewBuilder private var content: some View {
         if customer.profile == nil {
             unavailable("Sign In First", "Sign in to TaskSquad in the main window to create a sandbox.")
-        } else if !customer.isMaintainer {
+        } else if manager?.busy != true, customer.sandboxTeam.map(CustomerWorkspaceModel.canSetUpSandboxes) != true {
             unavailable("Maintainers Only", "Ask an owner or maintainer of this project to set up its sandboxes.")
-        } else if let manager = try? customer.sandboxManager() {
+        } else if let manager {
             SandboxWorkspace(manager: manager).id(ObjectIdentifier(manager))
-                .navigationSubtitle(customer.teams.first { $0.id == manager.team }?.title ?? "")
         } else {
             unavailable("Check the Server Address", "Sandboxes need a valid HTTPS server address in Settings.")
         }

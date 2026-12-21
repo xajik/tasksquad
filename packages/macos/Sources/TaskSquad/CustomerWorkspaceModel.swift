@@ -66,6 +66,9 @@ extension WorkspaceSection {
     private var notificationRefreshing = false
     private let suppliedAPI: CustomerAPI?
     private var sandboxes: SandboxManager?
+    /// The project This Mac shows sandboxes for, chosen there and not in the main window.
+    @Published private var sandboxTeamID: String?
+    private static let sandboxTeamKey = "sandbox.project"
     /// Unsent editor and reply text, scoped by `WorkspaceStore.draftScope`; cleared on sign-out.
     var drafts: WorkspaceDraftStore { WorkspaceDraftStore(defaults: defaults, prefix: "customer.draft.") }
 
@@ -103,12 +106,26 @@ extension WorkspaceSection {
         let authentication = auth()
         return CustomerAPI(baseURL: url) { try await authentication.token(forceRotation: $0) }
     }
+    /// The project chosen in This Mac. Until there is one: the main window's, or the first whose
+    /// sandboxes the user may set up.
+    var sandboxTeam: CustomerRecord? {
+        let saved = sandboxTeamID ?? defaults.string(forKey: Self.sandboxTeamKey)
+        return teams.first { $0.id == saved } ?? teams.first { $0.id == teamID && Self.canSetUpSandboxes($0) }
+            ?? teams.first(where: Self.canSetUpSandboxes) ?? currentTeam
+    }
+    static func canSetUpSandboxes(_ team: CustomerRecord) -> Bool { WorkspacePolicy.canManage(role: team.text("role")) }
+    /// Ignored during a setup, which keeps its project until it ends.
+    func selectSandboxTeam(_ id: String) {
+        guard sandboxes?.busy != true, teams.contains(where: { $0.id == id }) else { return }
+        sandboxTeamID = id
+        defaults.set(id, forKey: Self.sandboxTeamKey)
+    }
     /// One manager for the app, so closing the window doesn't interrupt a setup. A setup in
     /// progress also outlives a project switch.
     func sandboxManager() throws -> SandboxManager {
-        let api = try api()
-        if let sandboxes, sandboxes.busy || (sandboxes.team == teamID && sandboxes.client.baseURL == api.baseURL) { return sandboxes }
-        let manager = SandboxManager(client: api, team: teamID)
+        let api = try api(), team = sandboxTeam?.id ?? ""
+        if let sandboxes, sandboxes.busy || (sandboxes.team == team && sandboxes.client.baseURL == api.baseURL) { return sandboxes }
+        let manager = SandboxManager(client: api, team: team)
         sandboxes = manager
         return manager
     }
