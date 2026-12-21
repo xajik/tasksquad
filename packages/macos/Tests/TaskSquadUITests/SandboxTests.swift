@@ -106,6 +106,8 @@ extension SandboxTests {
         XCTAssertFalse(hooks?.install?.contains("--codex") ?? true)
         XCTAssertFalse(hooks?.check.contains(".codex") ?? true)
         XCTAssertTrue(box.setup.contains("rtk init -g --codex --uninstall"))
+        XCTAssertTrue(box.setup.contains("ln -sf \"/root/.local/bin/$tool\" \"/usr/local/bin/$tool\""))
+        XCTAssertTrue(box.setup.contains("the repository the task names"))
     }
 }
 

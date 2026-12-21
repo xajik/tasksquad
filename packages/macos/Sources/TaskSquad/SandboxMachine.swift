@@ -134,6 +134,9 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         let fill = "s/<Project>/TaskSquad/g;s/<machine>/sandbox/g;s|`http://<machine-host>:6080/vnc.html` with a password|the TaskSquad Browser button (password protected)|g;s|unit `sandbox-browser`|unit `tsq-browser`|g;" +
             "s|http://<machine-host>:6080/vnc.html|the TaskSquad Browser button|g;" +
             "s/<repo>/project/g;s/<owner>/your-account/g;s/both logged in/selected provider signed in/g"
+        // A managed folder starts empty: tasks clone what they need, so there is no fixed project repo.
+        let managedRepo = "s|`/root/workspace/<repo>` (clone of github.com/<owner>/<repo>)|the repository the task names, cloned under `/root/workspace`|g;" +
+            "s|`<repo>/AGENTS.md` first|its `AGENTS.md` first, if it has one|g"
         guard mount == nil else {
             return """
             if ! test -e /root/.tasksquad/provisioned; then
@@ -148,7 +151,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         return """
         cd /root/workspace
         if ! test -e AGENTS.md && ! test -L AGENTS.md; then
-          sed -e '\(fill)' /opt/AGENTS.md > AGENTS.md
+          sed -e '\(managedRepo)' -e '\(fill)' /opt/AGENTS.md > AGENTS.md
         fi
         test -e CLAUDE.md || test -L CLAUDE.md || ln -s AGENTS.md CLAUDE.md
         if ! test -e SANDBOX.md && ! test -L SANDBOX.md; then
@@ -169,6 +172,10 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
       printf '\\n[projects."/root/workspace"]\\ntrust_level = "trusted"\\n' >> /root/.codex/config.toml
     # An earlier setup gave Codex an rtk hook, which blocks every task until a person trusts it.
     if grep -qs 'rtk hook codex' /root/.codex/hooks.json; then rtk init -g --codex --uninstall; fi
+    # Agents' shells may not have /root/.local/bin on PATH, as in the setup repository.
+    for tool in uv browser-harness browser-use; do
+      if test -x "/root/.local/bin/$tool"; then ln -sf "/root/.local/bin/$tool" "/usr/local/bin/$tool"; fi
+    done
     getent group agentmem || groupadd agentmem
     install -d -m 2775 -g agentmem /var/lib/agent-memory
     memory info
