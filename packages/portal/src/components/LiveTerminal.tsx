@@ -73,6 +73,9 @@ export function LiveTerminal({ sessionId }: { sessionId: string }) {
 
         socket.onopen = () => {
           retryCount = 0
+          // Take the keyboard as soon as the terminal opens, so it works without a click
+          // first, unless the user is already typing somewhere else (e.g. the reply box).
+          if (!everConnected && !document.activeElement?.matches('input, textarea, [contenteditable="true"]')) term.focus()
           everConnected = true
           // Send initial terminal dimensions so tmux starts at the right size
           fitAddon.fit()
