@@ -411,6 +411,7 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 		}
 
 		logger.Info(fmt.Sprintf("[%s] tmux session started — attach: tmux attach-session -t %s", a.Config.Name, sessionName))
+		go a.watchBlockingPrompts(sessionName)
 
 		if a.relayConn != nil {
 			// Forward browser keystrokes/resizes from the task's live terminal

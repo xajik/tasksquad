@@ -125,6 +125,16 @@ func CapturePane(session string, lines int) string {
 	return strings.TrimSpace(string(out))
 }
 
+// CaptureScreen returns what a tmux session shows now, without scrollback.
+// Returns an empty string if the session does not exist or capture fails.
+func CaptureScreen(session string) string {
+	out, err := exec.Command(tmuxBin, "capture-pane", "-t", session, "-p").Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
 // SendEnter sends a bare Enter (C-m) to a tmux session without any preceding text.
 // Use for arrow-key menus or empty-input confirms.
 func SendEnter(session string) error {

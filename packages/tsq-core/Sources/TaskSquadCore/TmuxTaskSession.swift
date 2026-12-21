@@ -12,6 +12,8 @@ public struct InteractiveTiming: Sendable {
     /// Hook-driven completion of a pipe provider waits this long for its process to exit.
     public var pipeExitGrace: Duration = .seconds(15)
     public var fifoOpenTimeout: Duration = .seconds(5)
+    /// How often a task's screen is checked for a prompt that blocks it (BlockingPrompt).
+    public var promptWatchInterval: Duration = .seconds(5)
     public init() { }
 }
 

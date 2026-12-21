@@ -617,6 +617,10 @@ public actor DaemonEngine {
         Log.event("[\(agent.configuration.name)] event=running task_id=\(agent.state.taskID) via=tmux session=tsq-\(sessionID.prefix(8))")
         try? await artifacts?.writeTimestamped("[EVENT] event=running via=tmux")
         trackStarted(agent, taskID: agent.state.taskID, via: "tmux")
+        let promptWatch = Task { [weak self] in
+            await self?.watchBlockingPrompts(agentID: agentID, generation: generation, session: session, artifacts: artifacts)
+        }
+        defer { promptWatch.cancel() }
         let reader = Task {
             for await chunk in stream {
                 do { try await self.output(agentID: agentID, generation: generation, data: chunk) }
@@ -661,6 +665,29 @@ public actor DaemonEngine {
     /// Whether one of this engine's agents is running the named task tmux session.
     private func ownsTmuxSession(_ name: String) -> Bool {
         agents.values.contains { $0.tmux?.name == name }
+    }
+
+    /// Flags the task while its tmux screen shows a BlockingPrompt and clears the flag
+    /// once the prompt is gone. Clears only a flag it set itself, never one a hook set.
+    private func watchBlockingPrompts(agentID: String, generation: UInt64, session: TmuxTaskSession, artifacts: RunArtifacts?) async {
+        var flagged = false
+        while true {
+            do { try await Task.sleep(for: timing.promptWatchInterval) } catch { return }
+            guard let agent = agents[agentID], agent.state.generation == generation, agent.tmux?.name == session.name else { return }
+            let screen = (try? await session.tmux.run(["capture-pane", "-t", session.name, "-p"])) ?? ""
+            guard agents[agentID]?.state.generation == generation else { return }
+            let prompt = BlockingPrompt.find(in: screen)
+            if let prompt, !flagged {
+                flagged = true
+                agents[agentID]?.state.setTUIBlocked(true)
+                Log.warn("[\(agent.configuration.name)] Waiting on a terminal prompt (\"\(prompt)\"): answer it in the task's live terminal")
+                try? await artifacts?.writeTimestamped("[EVENT] event=blocked prompt=\"\(prompt)\"")
+            } else if prompt == nil, flagged {
+                flagged = false
+                agents[agentID]?.state.setTUIBlocked(false)
+                Log.info("[\(agent.configuration.name)] Terminal prompt answered")
+            }
+        }
     }
 
     private func relayInputAllowed(_ agentID: String) -> Bool {
