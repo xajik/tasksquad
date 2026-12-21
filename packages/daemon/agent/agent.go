@@ -60,6 +60,7 @@ type Agent struct {
 	statusMu    sync.Mutex // guards the live status fields below (live_input.go)
 	statusSent  string
 	statusNext  string
+	statusEnded bool // the main turn is over: late hooks leave the line empty
 	statusAt    time.Time
 	statusTimer *time.Timer
 }

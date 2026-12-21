@@ -136,3 +136,34 @@ func TestOnLifecycleHookResumesWaitingTask(t *testing.T) {
 		t.Fatal("prompt start time not recorded")
 	}
 }
+
+// Claude Code runs a hidden subagent (its prompt suggestion) after Stop; its
+// SubagentStop must not bring "Thinking…" back.
+func TestStatusLineStaysClearedAfterTheTurn(t *testing.T) {
+	a := New(config.AgentConfig{ID: "agent", Name: "live", Command: "claude"})
+	steps := []struct {
+		payload map[string]any
+		want    string
+		ok      bool
+	}{
+		{map[string]any{"hook_event_name": "SubagentStop", "agent_id": "s0"}, "Thinking…", true},
+		{map[string]any{"hook_event_name": "Stop"}, "", true},
+		{map[string]any{"hook_event_name": "SubagentStop", "agent_id": "s1"}, "", false},
+		{map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Read", "agent_id": "s1"}, "", false},
+		{map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Read"}, "Reading a file", true},
+		{map[string]any{"hook_event_name": "PostToolUse", "tool_name": "Read"}, "Thinking…", true},
+		{map[string]any{"hook_event_name": "StopFailure"}, "", true},
+		{map[string]any{"hook_event_name": "PostModelSwitch"}, "", false},
+		{map[string]any{"hook_event_name": "UserPromptSubmit"}, "Thinking…", true},
+	}
+	for i, s := range steps {
+		if got, ok := a.statusLine(hook(t, s.payload)); got != s.want || ok != s.ok {
+			t.Fatalf("step %d %v = (%q, %v), want (%q, %v)", i, s.payload, got, ok, s.want, s.ok)
+		}
+	}
+	a.statusLine(hook(t, map[string]any{"hook_event_name": "Stop"}))
+	a.resetStatus()
+	if _, ok := a.statusLine(hook(t, map[string]any{"hook_event_name": "PostToolUse"})); !ok {
+		t.Fatal("a new session must start with an open turn")
+	}
+}

@@ -256,9 +256,27 @@ func (a *Agent) OnLifecycleHook(body []byte) {
 			logger.Info(fmt.Sprintf("[%s] Queued follow-up started a new turn", a.Config.Name))
 		}
 	}
-	if text, ok := describeHook(in); ok {
+	if text, ok := a.statusLine(in); ok {
 		a.PublishStatus(text)
 	}
+}
+
+// statusLine is describeHook for this task's turns. Once the main turn ended,
+// only a new one brings the line back: Claude Code still runs hidden subagents
+// (its prompt suggestion) after Stop, and their SubagentStop would otherwise
+// leave "Thinking…" up with nothing to clear it.
+func (a *Agent) statusLine(in statusHook) (string, bool) {
+	a.statusMu.Lock()
+	defer a.statusMu.Unlock()
+	switch {
+	case in.Event == "Stop" || in.Event == "StopFailure" || in.Event == "SessionEnd":
+		a.statusEnded = true
+	case in.Event == "UserPromptSubmit" || (in.Event == "PreToolUse" && in.AgentID == ""):
+		a.statusEnded = false
+	case a.statusEnded:
+		return "", false
+	}
+	return describeHook(in)
 }
 
 // PublishStatus sends the live status line to the relay, at most one frame per
@@ -313,6 +331,7 @@ func (a *Agent) resetStatus() {
 		a.statusTimer = nil
 	}
 	a.statusSent, a.statusNext = "", ""
+	a.statusEnded = false
 	a.statusAt = time.Time{}
 }
 
@@ -320,6 +339,7 @@ func (a *Agent) resetStatus() {
 type statusHook struct {
 	Event            string `json:"hook_event_name"`
 	ToolName         string `json:"tool_name"`
+	AgentID          string `json:"agent_id"` // set on a subagent's own hooks
 	AgentType        string `json:"agent_type"`
 	NotificationType string `json:"notification_type"`
 	ToolInput        struct {

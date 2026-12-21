@@ -217,6 +217,8 @@ func (a *Agent) StopAndPause(cfg *config.Config, hookMessage, transcriptPath str
 		return
 	}
 
+	// Providers without lifecycle hooks (Codex) have no Stop event to clear the line.
+	a.PublishStatus("")
 	logger.Info(fmt.Sprintf("[%s] Paused after response — tmux session kept alive, waiting for reply or close", a.Config.Name))
 }
 
