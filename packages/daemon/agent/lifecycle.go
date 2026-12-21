@@ -418,12 +418,9 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 			// Forward browser keystrokes/resizes from the task's live terminal
 			// into this tmux session, mirroring what portal.go already does
 			// for Portals — the relay/worker/frontend already carry these
-			// frames end-to-end. Codex has no approval notify event, so its
-			// terminal stays interactive. Other providers gate on TUIBlocked() so input only
-			// reaches the CLI while it's actually blocked on an interactive
-			// prompt (e.g. AskUserQuestion) — not during a normal autonomous
-			// turn, where stray keystrokes could corrupt the generation.
-			go handleRelayInput(a.relayConn, sessionName, func() bool { return a.prov.Name() == "codex" || a.st.TUIBlocked() },
+			// frames end-to-end. Typing is allowed at any time, mid-turn included:
+			// the user drives the CLI directly, so Esc or Ctrl-C interrupts it.
+			go handleRelayInput(a.relayConn, sessionName,
 				func(msgs []any) { a.onRelayMessages(cfg, msgs) })
 		}
 

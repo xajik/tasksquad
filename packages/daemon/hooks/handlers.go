@@ -213,8 +213,8 @@ func (s *hookServer) handleAfterAgent(w http.ResponseWriter, r *http.Request) {
 // handleTUIBlocked handles POST /hooks/tui-blocked — a PreToolUse
 // (state=on) / PostToolUse (state=off) hook pair scoped to tools that
 // present a blocking interactive TUI menu (e.g. AskUserQuestion; see
-// provider/claudecode.go for the matcher list). Gates whether the live
-// terminal's raw keystrokes are forwarded into the tmux session.
+// provider/claudecode.go for the matcher list). Flags the task
+// in the inbox and holds follow-ups back from the menu.
 //
 // Deliberately responds with the same plain {"status":"ok"} body every
 // other fire-and-forget hook here returns — a decision-bearing PreToolUse

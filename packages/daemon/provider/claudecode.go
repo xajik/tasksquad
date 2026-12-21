@@ -71,7 +71,7 @@ const lifecycleHookTimeout = 5
 // as query params so the hook server can route to the correct agent and
 // reject stale events. PreToolUse/PostToolUse are scoped to
 // tuiBlockMatchers and flip the "blocked on an interactive TUI prompt" flag
-// that gates the live terminal's raw keystroke forwarding (see
+// shown in the inbox, which holds follow-ups back from the menu (see
 // hooks/handlers.go handleTUIBlocked) — distinct from Stop/StopFailure,
 // which report task completion.
 func hooksJSON(hooksPort int, agentID, taskID string) ([]byte, error) {

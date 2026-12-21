@@ -152,9 +152,8 @@ func (a *Agent) handlePortal(cfg *config.Config, p *portalRecord) {
 		if relay != nil {
 			defer relay.Close()
 			// Start relay reader: forwards browser stdin and resize frames to
-			// tmux. Portals have no task/mode concept, so input is always
-			// allowed (unlike the gated regular-task path in lifecycle.go).
-			go handleRelayInput(relay, sessionName, func() bool { return true }, nil)
+			// tmux.
+			go handleRelayInput(relay, sessionName, nil)
 		}
 	}
 
@@ -187,13 +186,9 @@ func (a *Agent) handlePortal(cfg *config.Config, p *portalRecord) {
 //	{ "t": "i", "d": "<base64 stdin bytes>" }   — stdin keystrokes
 //	{ "t": "r", "c": <cols>, "r": <rows> }       — terminal resize
 //
-// allowInput gates stdin frames only — resize frames are always applied
-// regardless, since they're cosmetic and harmless. Portals pass a
-// always-true predicate (no task/mode concept); regular tasks
-// (lifecycle.go) gate on AgentState.TUIBlocked().
 // onMessages, when set, receives follow-ups the worker pushes to a task session
 // ({"t":"msgs"}); Portals pass nil. Frames are handled in arrival order.
-func handleRelayInput(relay *websocket.Conn, sessionName string, allowInput func() bool, onMessages func([]any)) {
+func handleRelayInput(relay *websocket.Conn, sessionName string, onMessages func([]any)) {
 	for {
 		_, msg, err := relay.ReadMessage()
 		if err != nil {
@@ -210,9 +205,6 @@ func handleRelayInput(relay *websocket.Conn, sessionName string, allowInput func
 				onMessages(msgs)
 			}
 		case "i":
-			if !allowInput() {
-				continue
-			}
 			encoded, _ := frame["d"].(string)
 			data, err := base64.StdEncoding.DecodeString(encoded)
 			if err != nil || len(data) == 0 {

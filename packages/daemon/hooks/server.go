@@ -40,9 +40,9 @@ type Agent interface {
 	PinCLISessionID(sessionID string) bool
 	// SetTUIBlocked records whether the CLI is currently blocked on an
 	// interactive TUI prompt (e.g. Claude Code's AskUserQuestion menu), set
-	// by a PreToolUse hook and cleared by the matching PostToolUse hook. Gates
-	// whether the live terminal's raw keystrokes are forwarded into the tmux
-	// session (see agent/portal.go handleRelayInput).
+	// by a PreToolUse hook and cleared by the matching PostToolUse hook. Tells
+	// the user the agent waits on its terminal, and holds inbox follow-ups back
+	// from the menu (see agent/live_input.go canTypeMidTurn).
 	SetTUIBlocked(blocked bool)
 	// IsLearning returns true when the agent is in the close-sequence phase.
 	IsLearning() bool
