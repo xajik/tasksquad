@@ -24,6 +24,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     var extras: [String]?
 
     static let guestAgent = "/var/tmp/tsq-ssh-agent.sock"
+    /// Created by sandbox-browser on first start. The noVNC viewer asks for it.
+    static let viewerPassword = "/root/.config/sandbox-vnc.pass"
 
     var vm: String { "tsq-" + device.uuidString.prefix(12).lowercased() }
     static var root: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".tsq/sandbox") }
@@ -129,7 +131,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     /// Writes the machine guide. A managed folder gets it as workspace files; a chosen folder is
     /// the user's own project, so its guide stays inside the VM.
     private var guide: String {
-        let fill = "s/<Project>/TaskSquad/g;s/<machine>/sandbox/g;s|http://<machine-host>:6080/vnc.html|the TaskSquad Browser button|g;" +
+        let fill = "s/<Project>/TaskSquad/g;s/<machine>/sandbox/g;s|`http://<machine-host>:6080/vnc.html` with a password|the TaskSquad Browser button (password protected)|g;s|unit `sandbox-browser`|unit `tsq-browser`|g;" +
+            "s|http://<machine-host>:6080/vnc.html|the TaskSquad Browser button|g;" +
             "s/<repo>/project/g;s/<owner>/your-account/g;s/both logged in/selected provider signed in/g"
         guard mount == nil else {
             return """
@@ -158,7 +161,10 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     var setup: String { """
     install -d -m 700 /root/.tasksquad /root/.claude /root/.codex /root/.ssh
     mkdir -p /root/worktrees /etc/systemd/system/tsq.service.d
-    test -e /root/.claude/settings.json || echo '{"skipDangerousModePermissionPrompt":true}' > /root/.claude/settings.json
+    # Merged, because the rtk install may already have written hooks here.
+    f=/root/.claude/settings.json
+    test -s "$f" || echo '{}' > "$f"
+    jq '.skipDangerousModePermissionPrompt = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
     grep -qF '[projects."/root/workspace"]' /root/.codex/config.toml 2>/dev/null ||
       printf '\\n[projects."/root/workspace"]\\ntrust_level = "trusted"\\n' >> /root/.codex/config.toml
     getent group agentmem || groupadd agentmem
@@ -191,8 +197,13 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     [Install]
     WantedBy=multi-user.target
     UNIT
+    # Keeps /run/user/0, which the keyring needs, at boot and after root logs out.
+    loginctl enable-linger root
     systemctl daemon-reload
     systemctl enable tsq-browser
+    # Stop a viewer started by an older, passwordless version of sandbox-browser.
+    pkill -x x11vnc || true
+    pkill -f websockify || true
     systemctl restart tsq-browser
     curl --retry 10 --retry-connrefused --retry-delay 1 -fsS localhost:9222/json/version | jq -e .Browser
     """ }

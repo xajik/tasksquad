@@ -89,6 +89,21 @@ private actor SandboxFixture {
     }
 }
 
+extension SandboxTests {
+    /// Keeps the app's guest setup in step with the pinned tsq-sandbox-setup commit.
+    func testGuestFollowsSetupRepository() {
+        let ids = Set(SandboxDependency.guest.map(\.id))
+        for id in ["GitButler CLI", "GitButler skill", "rtk", "rtk hooks", "sandbox-browser", "tsq.service"] {
+            XCTAssertTrue(ids.contains(id), id)
+        }
+        let (_, box) = fixture(SandboxFixture())
+        XCTAssertTrue(box.setup.contains("loginctl enable-linger root"))
+        // rtk writes hooks into settings.json first, so the flag must be merged, not skipped.
+        XCTAssertTrue(box.setup.contains("jq '.skipDangerousModePermissionPrompt = true'"))
+        XCTAssertFalse(box.setup.contains("test -e /root/.claude/settings.json ||"))
+    }
+}
+
 /// Answers every command from a list of scripts that fail, and records what ran.
 private actor SandboxScript {
     var failing: Set<String>

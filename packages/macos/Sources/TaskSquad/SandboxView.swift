@@ -431,6 +431,9 @@ private struct SandboxDetail: View {
                     Button("Terminal") { manager.terminal(box) }
                     Button("Logs") { manager.terminal(box, ["journalctl", "-u", "tsq", "-n", "100", "-f"]) }
                     Link("Browser", destination: URL(string: "http://127.0.0.1:\(box.port)/vnc.html")!)
+                    Button("Copy Browser Password") { manager.perform { try await manager.copyBrowserPassword(box) } }
+                        .disabled(manager.busy)
+                        .help("The browser viewer asks for this password.")
                 }.disabled(!running)
             }
         }

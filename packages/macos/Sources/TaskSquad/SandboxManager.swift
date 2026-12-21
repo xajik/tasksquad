@@ -367,6 +367,21 @@ import TaskSquadPortal
         try await refresh()
     }
 
+    /// The browser viewer's password stays in the VM and is read only when asked for.
+    func copyBrowserPassword(_ box: SandboxMachine) async throws {
+        let (code, password) = try await runner.shell(box, "cat \(SandboxMachine.viewerPassword)")
+        guard code == 0, !password.isEmpty, !password.contains(where: \.isWhitespace) else {
+            throw ConfigurationError("The browser has no password yet. Use Repair to update the sandbox, then retry.")
+        }
+        let item = NSPasteboardItem()
+        item.setString(password, forType: .string)
+        // Asks clipboard managers not to keep it.
+        item.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([item])
+        message = "Browser password copied."
+    }
+
     func terminal(_ box: SandboxMachine, _ command: [String] = ["bash", "-l"]) {
         let args = ["limactl", "shell", "--workdir=/", box.vm, "sudo", "-H"] + command
         let line = "export PATH=\(SandboxRunner.path); unset LIMA_HOME; " + args.joined(separator: " ")

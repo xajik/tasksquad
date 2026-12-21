@@ -31,7 +31,7 @@ struct SandboxDependency: Identifiable, Sendable {
             """, "brew install lima", existing: "command -v limactl")
     ]
 
-    static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/7bdd32f3f6045066666d489e448269f6183206a7"
+    static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/ddf8d5169e91f5ce019a40a838dde60abeff5177"
     static let guest: [Self] = {
         var items: [Self] = [
             .init("Ubuntu 24.04", ". /etc/os-release && test \"$ID:$VERSION_ID\" = ubuntu:24.04"),
@@ -72,6 +72,27 @@ struct SandboxDependency: Identifiable, Sendable {
                 mkdir -p /root/.claude/skills
                 ln -sfn /root/.agents/skills/browser-harness /root/.claude/skills/browser-harness
                 """),
+            .init("GitButler CLI", "but --version", """
+                export GITBUTLER_NONINTERACTIVE=1
+                curl -fsSL https://gitbutler.com/install.sh | sh
+                ln -sf /root/.local/bin/but /usr/local/bin/but
+                but config metrics disable
+                """),
+            .init("GitButler skill", "test -f /root/.agents/skills/but/SKILL.md", """
+                but skill install --global --path '~/.agents/skills/but'
+                mkdir -p /root/.claude/skills
+                ln -sfn /root/.agents/skills/but /root/.claude/skills/but
+                """),
+            .init("rtk", "rtk --version", """
+                curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
+                ln -sf /root/.local/bin/rtk /usr/local/bin/rtk
+                """),
+            // Hooks that compress command output for both providers. Codex may ask once to trust them.
+            .init("rtk hooks", "grep -q 'rtk hook' /root/.claude/settings.json && grep -q 'rtk hook' /root/.codex/hooks.json", """
+                install -d -m 700 /root/.claude /root/.codex
+                rtk init -g --agent claude --auto-patch
+                rtk init -g --codex
+                """),
             .init("sqlite-vec", "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'", """
                 python3 -m venv /opt/agent-memory/venv
                 /opt/agent-memory/venv/bin/pip install sqlite-vec
@@ -92,12 +113,12 @@ struct SandboxDependency: Identifiable, Sendable {
         for (path, hash) in [
             ("scripts/tsq-kr", "faabb9a22c79a81985869ef92cc8f07709f55fdf3a54ec8ce3343e90ea3b1142"),
             ("scripts/tsq-autoupdate", "f39883243149a83783cd766f4a877e1548057846fa17b58996b5292b28bf0a63"),
-            ("scripts/sandbox-browser", "12d7fa84d9e7c8d3985b7c8c7e5ce68a9b5f4877b0acf58308fab87d2409c2cd"),
+            ("scripts/sandbox-browser", "6ad686498eb00b309e72053c6110eddc5b36609fd8903defeb079e1c367645f1"),
             ("scripts/memory", "0ff5af79238349f60aede4671696f22c3d0bf753e41bfc8062747dac6c81a108"),
-            ("systemd/tsq.service", "6bc7d6f3161d3895c8539a04ce77d496e0bc417a3d36695f5f2bacc7c6f53616"),
+            ("systemd/tsq.service", "5427de4a4f2cb64fd4fd775bd8a0088f1da9b17e49d08abbc9f7c3d08bf29525"),
             ("systemd/tsq-autoupdate.service", "00bfc7699ce2d49727a00903b802f585f0c3d9bf852be575a38c1cf39839aed0"),
             ("systemd/tsq-autoupdate.timer", "f447dc4f6fb1fce537514e4929a6fd10d6c2cde804f18b3bdf633aa149692adb"),
-            ("templates/AGENTS.md", "2c0ddb22d98c9c4c2dc2b07fe40dd6f02484830debbf0e774b1386b9061314a1")
+            ("templates/AGENTS.md", "f0901bb41ed5ce1803652d86a7b1691347d247bc43f407242d3c894339f8f529")
         ] {
             let name = String(path.split(separator: "/").last!)
             let script = path.hasPrefix("scripts/")
