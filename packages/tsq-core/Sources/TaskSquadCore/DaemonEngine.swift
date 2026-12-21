@@ -46,6 +46,10 @@ public actor DaemonEngine {
         var statusNext = ""
         var statusAt: ContinuousClock.Instant?
         var statusFlush: Task<Void, Never>?
+        var statusTurn = LiveStatus.Turn()
+        /// When the CLI last reported a prompt starting, so a turn end can tell a
+        /// queued follow-up already began (Go: AgentState.promptStartedAt).
+        var promptStartedAt: ContinuousClock.Instant?
         /// Set with a `.detached` result: the resumed spawn never got going, so the
         /// server should drop the provider session and replay the thread next time.
         var detachResumeFailed = false
@@ -606,11 +610,11 @@ public actor DaemonEngine {
         defer { session.removeFIFO() }
         guard agents[agentID]?.state.generation == generation else { await session.kill(); throw CancellationError() }
         agents[agentID]?.tmux = session
-        // Browser keystrokes reach the CLI only while it is blocked on an interactive
-        // prompt (Codex always), so stray input can't corrupt an autonomous turn.
+        // Browser keystrokes reach the CLI at any time, mid-turn included: the user
+        // drives it directly, so Esc or Ctrl-C interrupts it (Go: lifecycle.go).
         if let relay = agents[agentID]?.relay {
-            agents[agentID]?.relayInput = Task { [weak self] in
-                await TerminalRelay.forwardInput(from: relay, to: session) { [weak self] in await self?.relayInputAllowed(agentID) ?? false }
+            agents[agentID]?.relayInput = Task {
+                await TerminalRelay.forwardInput(from: relay, to: session)
             }
         }
         Log.info("[\(agent.configuration.name)] tmux session started — attach: tmux attach-session -t \(session.name)")
@@ -727,14 +731,10 @@ public actor DaemonEngine {
         }
     }
 
-    private func relayInputAllowed(_ agentID: String) -> Bool {
-        guard let agent = agents[agentID] else { return false }
-        return agent.provider == .codex || agent.state.tuiBlocked
-    }
-
     private func closeRelay(_ agentID: String) {
         agents[agentID]?.statusFlush?.cancel(); agents[agentID]?.statusFlush = nil
         agents[agentID]?.statusSent = ""; agents[agentID]?.statusNext = ""; agents[agentID]?.statusAt = nil
+        agents[agentID]?.statusTurn = .init(); agents[agentID]?.promptStartedAt = nil
         agents[agentID]?.relayInput?.cancel(); agents[agentID]?.relayInput = nil
         agents[agentID]?.relay?.close(); agents[agentID]?.relay = nil
     }
@@ -1014,7 +1014,7 @@ public actor DaemonEngine {
     private func pause(agentID: String, hookMessage: String, transcriptPath: String, fallback: String? = nil) async {
         agents[agentID]?.state.markStarted(fallback == nil ? "turn end" : "waiting for input")
         guard let agent = agents[agentID], !agent.completionRequested else { return }
-        let generation = agent.state.generation
+        let generation = agent.state.generation, stopAt = ContinuousClock.now
         guard agents[agentID]?.state.claimNotification(generation: generation) == true else { return }
         agents[agentID]?.lastActivityAt = Date()
         try? await Task.sleep(for: .milliseconds(300)) // let the FIFO drain
@@ -1062,6 +1062,14 @@ public actor DaemonEngine {
             startCloseSequence(agentID: agentID, steps: steps)
             return
         }
+        // A follow-up the CLI had queued started its turn while this reply was being
+        // posted: stay running so that turn's Stop posts its own reply.
+        if let started = agents[agentID]?.promptStartedAt, started > stopAt {
+            if agents[agentID]?.state.mode == .waitingInput { try? agents[agentID]?.state.userReplied() }
+            Log.info("[\(latest.configuration.name)] Reply posted — a queued follow-up is already running")
+            return
+        }
+        publishStatus(agentID: agentID, text: "")
         Log.info("[\(latest.configuration.name)] Paused after response — tmux session kept alive, waiting for reply or close")
     }
 
@@ -1348,7 +1356,13 @@ public actor DaemonEngine {
             if let event = HookAdapter.object(body)["hook_event_name"]?.string, !event.isEmpty {
                 agents[runtime]?.state.markStarted(event + " hook")
             }
-            if let text = LiveStatus.describe(body) { publishStatus(agentID: runtime, text: text) }
+            // A prompt typed in the terminal while the task waits opens a new turn, so
+            // its Stop hook posts its own reply (Go: OnLifecycleHook).
+            if HookAdapter.object(body)["hook_event_name"]?.string == "UserPromptSubmit" {
+                agents[runtime]?.promptStartedAt = .now
+                if agents[runtime]?.state.mode == .waitingInput { try? agents[runtime]?.state.userReplied() }
+            }
+            if let text = agents[runtime]?.statusTurn.line(body) { publishStatus(agentID: runtime, text: text) }
         }
         return .json(.object([:]))
     }

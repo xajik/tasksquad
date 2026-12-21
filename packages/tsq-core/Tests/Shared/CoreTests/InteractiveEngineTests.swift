@@ -608,9 +608,9 @@ private actor InteractiveWorker {
 
 
     /// Go's terminal relay for regular tasks: raw PTY bytes stream to /terminal/<session>
-    /// with daemon auth headers, and browser input reaches the CLI only while it is
-    /// blocked on an interactive prompt (resize frames always apply).
-    func testTaskStreamsToRelayAndGatesBrowserInputOnTUIBlocked() async throws {
+    /// with daemon auth headers, and browser input reaches the CLI mid-turn. A prompt typed
+    /// while the task waits opens a new turn whose reply is posted too.
+    func testTaskStreamsToRelayAndTakesBrowserInputAtAnyTime() async throws {
         let tmux = try tmuxConnection()
         defer { Task { _ = try? await tmux.run(["kill-server"]) } }
         let relay = try RelayFixture()
@@ -620,6 +620,7 @@ private actor InteractiveWorker {
         settings=""
         while [ $# -gt 0 ]; do [ "$1" = "--settings" ] && settings="$2"; shift; done
         url=$(grep -o 'http://localhost:[0-9]*/hooks/stop?agent=[^"]*' "$settings" | grep -v failure | head -1 | sed -e 's/localhost/127.0.0.1/' -e 's/\\\\u0026/\\&/g')
+        event=$(grep -o 'http://localhost:[0-9]*/hooks/event?agent=[^"]*' "$settings" | head -1 | sed -e 's/localhost/127.0.0.1/' -e 's/\\\\u0026/\\&/g')
         printf 'RELAY-OUT \\342\\234\\223\\n'
         IFS= read -r line
         printf 'prompt:%s\\n' "$line"
@@ -627,9 +628,13 @@ private actor InteractiveWorker {
         IFS= read -r second
         printf 'second:%s\\n' "$second"
         curl -s -H "Authorization: Bearer $TSQ_HOOK_TOKEN" -X POST "$url" --data-binary '{"session_id":"cli-1","stop_reason":"end_turn","last_assistant_message":"done"}' >/dev/null
-        while IFS= read -r more; do curl -s -H "Authorization: Bearer $TSQ_HOOK_TOKEN" -X POST "$url" --data-binary '{"session_id":"cli-1","stop_reason":"end_turn","last_assistant_message":"x"}' >/dev/null; done
+        while IFS= read -r more; do
+          curl -s -H "Authorization: Bearer $TSQ_HOOK_TOKEN" -X POST "$event" --data-binary '{"hook_event_name":"UserPromptSubmit"}' >/dev/null
+          curl -s -H "Authorization: Bearer $TSQ_HOOK_TOKEN" -X POST "$url" --data-binary "{\\"session_id\\":\\"cli-1\\",\\"stop_reason\\":\\"end_turn\\",\\"last_assistant_message\\":\\"typed:$more\\"}" >/dev/null
+        done
         """
         let worker = InteractiveWorker()
+        await worker.setManual()
         let (engine, server, home) = try await makeEngine(script: script, worker: worker, tmux: tmux, relay: "http://127.0.0.1:\(relay.port)", errors: { _ in })
         defer { try? FileManager.default.removeItem(at: home) }
         try await engine.start()
@@ -638,27 +643,24 @@ private actor InteractiveWorker {
         XCTAssertEqual(relay.firstHeaders["authorization"], "Bearer fixture-token")
         XCTAssertEqual(relay.firstHeaders["x-tsq-agent"], "fixture-agent")
         try await wait { String(decoding: relay.bytes, as: UTF8.self).contains("RELAY-OUT ✓") }
-        // Not blocked on a TUI prompt: browser keystrokes are dropped.
-        relay.send(#"{"t":"i","d":"\#(Data("early\r".utf8).base64EncodedString())"}"#)
-        try await Task.sleep(for: .milliseconds(400))
-        // The CLI reports an interactive prompt; now input is forwarded.
         let port = try XCTUnwrap(try String(contentsOf: home.appendingPathComponent("hooks-port"), encoding: .utf8).split(separator: "\n").first)
-        var blocked = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/hooks/tui-blocked?agent=fixture-agent&task_id=fixture-task&state=on")!)
-        blocked.httpMethod = "POST"
-        blocked.setValue("Bearer " + (try LocalHookAuth.read(port: blocked.url!.port!, paths: .init(home: home))), forHTTPHeaderField: "Authorization")
-        _ = try await URLSession.shared.data(for: blocked)
         // Lifecycle hooks become the inbox's live status line, sent as relay text frames.
         var event = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/hooks/event?agent=fixture-agent&task_id=fixture-task")!)
         event.httpMethod = "POST"
-        event.setValue(blocked.value(forHTTPHeaderField: "Authorization"), forHTTPHeaderField: "Authorization")
+        event.setValue("Bearer " + (try LocalHookAuth.read(port: event.url!.port!, paths: .init(home: home))), forHTTPHeaderField: "Authorization")
         event.httpBody = Data(#"{"hook_event_name":"PreToolUse","tool_name":"Read","tool_input":{"file_path":"/repo/README.md"}}"#.utf8)
         _ = try await URLSession.shared.data(for: event)
         try await wait { relay.texts.contains(#"{"t":"status","text":"Reading README.md"}"#) }
         XCTAssertFalse(String(decoding: relay.bytes, as: UTF8.self).contains("Reading README.md"), "status stays out of the PTY stream")
         relay.send(#"{"t":"i","d":"\#(Data("late\r".utf8).base64EncodedString())"}"#)
         try await wait { String(decoding: relay.bytes, as: UTF8.self).contains("second:late") }
-        XCTAssertFalse(String(decoding: relay.bytes, as: UTF8.self).contains("second:early"))
-        try await wait { await worker.notifies.count >= 1 }
+        try await wait { await engine.snapshots().first?.mode == .waitingInput }
+        // The paused turn clears the status line, even with no Stop lifecycle hook.
+        try await wait { relay.texts.last == #"{"t":"status","text":""}"# }
+        relay.send(#"{"t":"i","d":"\#(Data("idle\r".utf8).base64EncodedString())"}"#)
+        try await wait { await worker.notifies.count >= 2 }
+        let notifies = await worker.notifies
+        XCTAssertEqual(notifies, ["done", "typed:idle"])
         await engine.stop()
         await server.stop()
     }

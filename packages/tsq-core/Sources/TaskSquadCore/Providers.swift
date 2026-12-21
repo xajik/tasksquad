@@ -163,8 +163,8 @@ public enum ProviderKind: String, CaseIterable, Sendable {
 
     // MARK: Generated configuration
 
-    /// Tools that present a blocking TUI menu; their Pre/PostToolUse hooks gate
-    /// raw keystroke forwarding while the menu is on screen.
+    /// Tools that present a blocking TUI menu; their Pre/PostToolUse hooks flag
+    /// the task as waiting on its terminal while the menu is on screen.
     static let tuiBlockMatchers = ["AskUserQuestion"]
 
     /// Claude Code hooks forwarded to /hooks/event for session analytics

@@ -34,6 +34,25 @@ enum LiveStatus {
         return truncate(text)
     }
 
+    /// Decides which hooks may change the line. Once the main turn ended, only a new
+    /// one brings it back: Claude Code still runs hidden subagents (its prompt
+    /// suggestion) after Stop, and their SubagentStop would otherwise leave
+    /// "Thinking…" up with nothing to clear it (Go: Agent.statusLine).
+    struct Turn: Sendable {
+        private(set) var ended = false
+
+        mutating func line(_ body: Data) -> String? {
+            guard let hook = try? JSONDecoder().decode(JSONValue.self, from: body) else { return nil }
+            switch hook["hook_event_name"]?.string {
+            case "Stop", "StopFailure", "SessionEnd": ended = true
+            case "UserPromptSubmit": ended = false
+            case "PreToolUse" where (hook["agent_id"]?.string ?? "").isEmpty: ended = false
+            default: if ended { return nil }
+            }
+            return LiveStatus.describe(body)
+        }
+    }
+
     static func frame(_ text: String) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

@@ -40,4 +40,22 @@ final class LiveStatusTests: PlatformTestCase {
         XCTAssertEqual(LiveStatus.frame("Reading a/b"), #"{"t":"status","text":"Reading a/b"}"#)
         XCTAssertEqual(LiveStatus.frame(""), #"{"t":"status","text":""}"#)
     }
+
+    /// Claude Code runs a hidden subagent (its prompt suggestion) after Stop; its
+    /// SubagentStop must not bring "Thinking…" back (Go: TestStatusLineStaysClearedAfterTheTurn).
+    func testLineStaysClearedAfterTheTurn() {
+        var turn = LiveStatus.Turn()
+        let steps: [(String, String?)] = [
+            (#"{"hook_event_name":"SubagentStop","agent_id":"s0"}"#, "Thinking…"),
+            (#"{"hook_event_name":"Stop"}"#, ""),
+            (#"{"hook_event_name":"SubagentStop","agent_id":"s1"}"#, nil),
+            (#"{"hook_event_name":"PreToolUse","tool_name":"Read","agent_id":"s1"}"#, nil),
+            (#"{"hook_event_name":"PreToolUse","tool_name":"Read"}"#, "Reading a file"),
+            (#"{"hook_event_name":"PostToolUse","tool_name":"Read"}"#, "Thinking…"),
+            (#"{"hook_event_name":"StopFailure"}"#, ""),
+            (#"{"hook_event_name":"PostModelSwitch"}"#, nil),
+            (#"{"hook_event_name":"UserPromptSubmit"}"#, "Thinking…"),
+        ]
+        for (json, want) in steps { XCTAssertEqual(turn.line(Data(json.utf8)), want, json) }
+    }
 }

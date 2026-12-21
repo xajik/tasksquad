@@ -62,7 +62,7 @@ actor PortalHost {
         }
 
         let relay = await dialRelay(agentID: agent.id, sessionID: portalID)
-        let input = relay.map { socket in Task { await Self.forwardInput(from: socket, to: session) } }
+        let input = relay.map { socket in Task { await TerminalRelay.forwardInput(from: socket, to: session) } }
         var total = 0
         for await chunk in stream {
             total += chunk.count
@@ -106,11 +106,6 @@ actor PortalHost {
         }
         return socket
     }
-
-    /// Portals have no task mode, so browser input is always allowed.
-    private static func forwardInput(from socket: any WebSocketConnection, to session: TmuxTaskSession) async {
-        await TerminalRelay.forwardInput(from: socket, to: session) { true }
-    }
 }
 
 /// The TerminalRelay Durable Object link shared by tasks and Portals (Go: terminal_relay.go,
@@ -125,16 +120,15 @@ enum TerminalRelay {
         return Platform.current.dialWebSocket(request)
     }
 
-    /// Frames: `{"t":"i","d":"<base64 stdin>"}` (gated by `allowInput`) and
-    /// `{"t":"r","c":cols,"r":rows}` (always applied: cosmetic and harmless).
-    static func forwardInput(from socket: any WebSocketConnection, to session: TmuxTaskSession,
-                             allowInput: @escaping @Sendable () async -> Bool) async {
+    /// Frames: `{"t":"i","d":"<base64 stdin>"}` and
+    /// `{"t":"r","c":cols,"r":rows}`.
+    static func forwardInput(from socket: any WebSocketConnection, to session: TmuxTaskSession) async {
         while !Task.isCancelled {
             guard let data = try? await socket.receive() else { return }
             guard let frame = try? JSONDecoder().decode(JSONValue.self, from: data) else { continue }
             switch frame["t"]?.string {
             case "i":
-                guard await allowInput(), let encoded = frame["d"]?.string, let bytes = Data(base64Encoded: encoded), !bytes.isEmpty else { continue }
+                guard let encoded = frame["d"]?.string, let bytes = Data(base64Encoded: encoded), !bytes.isEmpty else { continue }
                 // Hex keys are byte-exact, including UTF-8 split across frames.
                 _ = try? await session.tmux.run(["send-keys", "-H", "-t", session.name] + bytes.map { String(format: "%02x", $0) })
             case "r":
