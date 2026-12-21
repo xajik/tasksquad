@@ -212,8 +212,8 @@ function AttachmentImage({ taskId, msgId, attachmentId, filename }: { taskId: st
   return <img src={imgUrl} alt={filename} className="max-w-full rounded border border-border" />
 }
 
-function MessageAttachments({ taskId, msgId, attachments }: { taskId: string; msgId: string; attachments: MessageAttachment[] }) {
-  const [expanded, setExpanded] = useState(false)
+function MessageAttachments({ taskId, msgId, attachments, defaultExpanded = false }: { taskId: string; msgId: string; attachments: MessageAttachment[]; defaultExpanded?: boolean }) {
+  const [expanded, setExpanded] = useState(defaultExpanded)
 
   if (attachments.length === 0) return null
 
@@ -844,7 +844,7 @@ function InboxView({ teamId, internalUserId }: { teamId: string; internalUserId:
 }
 
 /** Intermediate agent activity row — compact, expandable, skimmable. */
-function ActivityRow({ message }: { message: Message }) {
+function ActivityRow({ message, taskId }: { message: Message; taskId?: string }) {
   const isPending = message.type === MessageType.PermissionRequest && message.interaction_status === 'pending'
   const [expanded, setExpanded] = useState(isPending)
   const type = message.type
@@ -925,6 +925,12 @@ function ActivityRow({ message }: { message: Message }) {
               <span className="font-semibold">Reply: </span>{message.interaction_response}
             </div>
           )}
+        </div>
+      )}
+      {/* `tsq send-image` posts its image on an 'output' message: show it without expanding the row. */}
+      {message.attachments?.length > 0 && taskId && (
+        <div className="px-3 pb-2">
+          <MessageAttachments taskId={taskId} msgId={message.id} attachments={message.attachments} defaultExpanded />
         </div>
       )}
     </div>
@@ -1031,7 +1037,7 @@ function MessageBubble({ message, agentName, taskId, onDelete, onEdit, onGrade, 
 
   // Intermediate agent message → compact activity row
   if (isAgent && message.type != null) {
-    return <ActivityRow message={message} />
+    return <ActivityRow message={message} taskId={taskId} />
   }
 
   const time = new Date(message.created_at).toLocaleString([], {
