@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"sync"
 	"time"
 
@@ -89,9 +88,8 @@ func (c updateController) Install() { go c.Manager.Install(context.Background())
 // startUpdates begins background checks. It returns nil when this build or
 // setup does not update itself.
 func startUpdates(cfg *config.Config, agents *agentController) ui.UpdateController {
-	if os.Getenv("TSQ_SANDBOX_TOKEN_FILE") != "" {
-		return nil // the sandbox's creator decides its version
-	}
+	// Sandboxes too: their setup turns on update.auto and retires its own
+	// hourly script once tsq reports self-update-v1 (--sandbox-support).
 	updater, err := update.New(version)
 	if err != nil || !updater.Updatable() {
 		return nil
@@ -101,6 +99,7 @@ func startUpdates(cfg *config.Config, agents *agentController) ui.UpdateControll
 		Hold:          agents.hold,
 		BeforeRestart: ui.ReleaseWakelock,
 		Quit:          ui.Quit,
+		GuardDir:      config.DefaultDir(),
 	}, cfg.Update.Auto)
 	if cfg.Update.Check || cfg.Update.Auto {
 		go manager.Run(context.Background())

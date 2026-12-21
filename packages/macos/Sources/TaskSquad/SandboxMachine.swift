@@ -252,12 +252,22 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         name = "\(folder)"
         command = "\(command)"
         work_dir = "/root/workspace"
+        [update]
+        auto = true
         TOML
         chmod 600 config.toml
-        systemctl enable tsq tsq-autoupdate.timer
-        systemctl restart tsq tsq-autoupdate.timer
+        # A tsq that updates itself (and rolls back a version that can't reach
+        # the server) replaces the hourly script; an older one keeps it.
+        if tsq --sandbox-support | grep -qx self-update-v1; then
+          systemctl disable --now tsq-autoupdate.timer || true
+          systemctl enable tsq
+          systemctl restart tsq
+        else
+          systemctl enable tsq tsq-autoupdate.timer
+          systemctl restart tsq tsq-autoupdate.timer
+          systemctl is-active --quiet tsq-autoupdate.timer
+        fi
         systemctl is-active --quiet tsq
-        systemctl is-active --quiet tsq-autoupdate.timer
         """
     }
 }

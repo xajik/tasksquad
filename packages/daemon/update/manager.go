@@ -45,6 +45,9 @@ type Host struct {
 	BeforeRestart func()
 	// Quit ends the process normally, for the app, which is then reopened.
 	Quit func()
+	// GuardDir keeps the record that rolls back an update that can't run
+	// (guard.go). Empty turns the rollback off.
+	GuardDir string
 }
 
 const (
@@ -145,6 +148,11 @@ func (m *Manager) Check(ctx context.Context) {
 		})
 		return
 	}
+	if release != nil && m.host.GuardDir != "" && release.Version == skippedVersion(m.host.GuardDir) {
+		// It was installed and could not run; wait for the next release.
+		logger.Debug(fmt.Sprintf("[update] skipping tsq %s, which was rolled back", release.Version))
+		release = nil
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	known := m.status.Latest
@@ -156,7 +164,11 @@ func (m *Manager) Check(ctx context.Context) {
 			m.status.PageURL = release.PageURL
 		}
 		if known != release.Version {
-			logger.Info(fmt.Sprintf("[update] tsq %s is available (running %s). Run: tsq update", release.Version, m.updater.Current))
+			next := "Run: tsq update"
+			if m.auto {
+				next = "It installs once no task or Portal is open."
+			}
+			logger.Info(fmt.Sprintf("[update] tsq %s is available (running %s). %s", release.Version, m.updater.Current, next))
 		}
 	}
 }
@@ -194,9 +206,17 @@ func (m *Manager) install(ctx context.Context, release *Release) error {
 		return err
 	}
 	m.set(func(s *Status) { s.State, s.Busy = StateInstalling, 0 })
+	staged.KeepPrevious = m.host.GuardDir != ""
 	if err := staged.Install(ctx); err != nil {
 		letTasksStart()
 		return err
+	}
+	if staged.Previous != "" {
+		rec := guardRecord{Version: release.Version, Previous: m.updater.Current, Backup: staged.Previous, Target: m.updater.Target}
+		if err := writeGuard(m.host.GuardDir, rec); err != nil {
+			logger.Warn(fmt.Sprintf("[update] could not record the update, so it can't be rolled back: %v", err))
+			os.Remove(staged.Previous)
+		}
 	}
 	logger.Info("[update] installed tsq " + release.Version + ", restarting")
 	if err := m.restart(); err != nil {

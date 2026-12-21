@@ -136,6 +136,10 @@ type Staged struct {
 	release *Release
 	dir     string // temporary directory beside the target, so renames are atomic
 	path    string // the new file or bundle inside dir
+	// KeepPrevious keeps the replaced binary beside the target, as Previous,
+	// so a version that can't run can be rolled back (see guard.go).
+	KeepPrevious bool
+	Previous     string
 }
 
 // Stage downloads and verifies a release without touching the installed copy.
@@ -214,6 +218,12 @@ func (s *Staged) Install(ctx context.Context) error {
 			return fmt.Errorf("%w; the previous version is at %s: %v", err, backup, undo)
 		}
 		return err
+	}
+	if s.KeepPrevious && s.u.Kind == KindBinary {
+		previous := s.u.Target + ".previous"
+		if err := os.Rename(backup, previous); err == nil {
+			s.Previous = previous
+		}
 	}
 	return nil
 }

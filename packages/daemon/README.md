@@ -176,7 +176,7 @@ tsq update --check   # is there a newer release?
 tsq update           # download, verify and install it
 ```
 
-The daemon looks for a new release every 6 hours and logs it. In the macOS app the menu bar icon shows `⬆`, and its menu and the Control Panel offer **Update**. The app, and with `update.auto = true` also the plain `tsq`, installs only once no task or Portal is open, then restarts itself. See [RELEASING.md](RELEASING.md#self-update) for how it works.
+The daemon looks for a new release every 6 hours and logs it. In the macOS app the menu bar icon shows `⬆`, and its menu and the Control Panel offer **Update**. The app, and with `update.auto = true` also the plain `tsq` (Linux servers, sandboxes), installs only once no task or Portal is open, then restarts itself. A plain `tsq` keeps the version it replaced as `tsq.previous` until its first heartbeat reaches the server; if the new version starts 3 times without getting there, it puts the previous one back and skips that release. Sandboxes set `update.auto = true`. See [RELEASING.md](RELEASING.md#self-update) for how it works.
 
 ---
 

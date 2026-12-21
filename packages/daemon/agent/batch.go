@@ -137,6 +137,7 @@ func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController) {
 			}
 		}
 
+		heartbeatOK()
 		if is304 {
 			logger.Debug("[batch] 304 — inbox unchanged, all agents idle")
 			rateLimitBackoff = 0
@@ -229,4 +230,16 @@ func isUnauthorized(err error) bool {
 // isRateLimited returns true when the API error indicates a 429 response.
 func isRateLimited(err error) bool {
 	return strings.Contains(err.Error(), "HTTP 429")
+}
+
+var onHeartbeat atomic.Pointer[func()]
+
+// OnHeartbeat runs f after every heartbeat the server answered, so the daemon
+// can tell that this version works (a self-update confirms itself this way).
+func OnHeartbeat(f func()) { onHeartbeat.Store(&f) }
+
+func heartbeatOK() {
+	if f := onHeartbeat.Load(); f != nil {
+		(*f)()
+	}
 }

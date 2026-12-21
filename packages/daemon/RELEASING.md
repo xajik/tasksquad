@@ -65,13 +65,18 @@ onto Applications. Eject the DMG and open the installed app.
    once the installed app is Developer ID signed, only the same team is accepted.
 4. Wait until no task or Portal is open. Running work is never stopped.
 5. Swap by renaming, with the old copy put back on failure, and restart.
+6. A replaced binary (not the app or Homebrew) stays as `tsq.previous`, with a
+   record in `~/.tasksquad/update-guard.json`, until the new version's first
+   heartbeat. A version that starts 3 times without one is rolled back and its
+   release skipped.
 
 | Install | `tsq update` does |
 |---|---|
 | `install.sh` or a copied binary | replaces the file; needs `sudo` when its folder isn't writable |
 | Homebrew formula | runs `brew upgrade xajik/tap/tsq` |
 | `TaskSquad.app` (DMG or cask) | replaces the bundle; refuses while the app is open, use its menu |
-| Development build (`dev`) or sandbox | nothing |
+| Development build (`dev`) | nothing |
+| Sandbox | installs by itself (`update.auto = true`); `tsq --sandbox-support` prints `self-update-v1` so the setup retires its hourly script |
 
 The asset names in `.goreleaser.yaml`, `package-macos-app.sh` and
 `package-app.sh` are therefore an interface: installed versions look for exactly

@@ -342,3 +342,28 @@ func TestManagerKeepsRunningWhenRestartFails(t *testing.T) {
 		t.Errorf("status %+v held %d", s, held.Load())
 	}
 }
+
+func TestManagerRecordsTheUpdateAndSkipsOneThatWasRolledBack(t *testing.T) {
+	var busy, held, restarts atomic.Int32
+	u := installed(t, binaryRelease(t, "1.1.0", "1.1.0"))
+	m := testManager(u, &busy, &held, &restarts)
+	m.host.GuardDir = t.TempDir()
+	m.Check(context.Background())
+	m.Install(context.Background())
+	rec, ok := readGuard(m.host.GuardDir)
+	if !ok || rec.Version != "1.1.0" || rec.Previous != "1.0.0" || rec.Target != u.Target {
+		t.Fatalf("record %+v %v", rec, ok)
+	}
+	if err := verifyVersion(context.Background(), rec.Backup, "1.0.0"); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+
+	rec.RolledBack = true
+	writeGuard(m.host.GuardDir, rec)
+	m2 := testManager(u, &busy, &held, &restarts)
+	m2.host.GuardDir = m.host.GuardDir
+	m2.Check(context.Background())
+	if s := m2.Status(); s.State != StateIdle || s.Latest != "" {
+		t.Fatalf("a rolled-back version was offered again: %+v", s)
+	}
+}

@@ -33,6 +33,7 @@ import (
 	"github.com/tasksquad/daemon/skills"
 	"github.com/tasksquad/daemon/supervisor"
 	"github.com/tasksquad/daemon/ui"
+	"github.com/tasksquad/daemon/update"
 )
 
 var version = "dev"
@@ -45,6 +46,9 @@ func main() {
 			os.Exit(customercli.Run(os.Args[1:], version, os.Stdout, os.Stderr))
 		case "--sandbox-support":
 			fmt.Println("agent-token-v1")
+			// The daemon installs its own updates (update.auto) and rolls back
+			// one that can't reach the server, so the sandbox's script can retire.
+			fmt.Println("self-update-v1")
 			return
 		case "init":
 			authcmd.RunInit() //nolint:errcheck
@@ -134,6 +138,11 @@ func runDaemon() {
 		os.Exit(1)
 	}
 	defer releaseLock()
+	// Counted first, before anything that can fail: a self-update that keeps
+	// failing before it reaches the server is rolled back here, and the first
+	// heartbeat confirms one that works.
+	update.CheckGuard(config.DefaultDir(), version)
+	agent.OnHeartbeat(func() { update.ConfirmGuard(config.DefaultDir(), version) })
 
 	if err := logger.Init(); err != nil {
 		fmt.Fprintf(os.Stderr, "logger init error: %v\n", err)
