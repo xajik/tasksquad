@@ -117,6 +117,7 @@ import { Portals } from './Portals'
 import { AgentWorkflow } from '../components/AgentWorkflow'
 import { MemberWorkflow } from '../components/MemberWorkflow'
 import { HowItWorks, HowItWorksToggle } from '../components/HowItWorks'
+import MessageMarkdown from '../components/MessageMarkdown'
 import { parseTranscript } from '../lib/transcript.tsx'
 import { CloseStepsProgress } from '../components/CloseStepsProgress'
 
@@ -1135,6 +1136,9 @@ function MessageBubble({ message, agentName, taskId, onDelete, onEdit, onGrade, 
         {(() => {
           const formatted = isAgent && !showRaw ? formatBody(message.body) : null
           if (!formatted) {
+            if (isAgent && !showRaw && message.body) {
+              return <div className="select-text text-foreground/90"><MessageMarkdown content={message.body} /></div>
+            }
             return (
               <div className={cn('text-sm leading-relaxed whitespace-pre-wrap select-text', isScheduled ? 'text-foreground/80' : 'text-foreground/90')}>
                 {message.body}
@@ -1155,7 +1159,7 @@ function MessageBubble({ message, agentName, taskId, onDelete, onEdit, onGrade, 
             </div>
           )
         })()}
-        {isAgent && formatBody(message.body) && (
+        {isAgent && !!message.body && (
           <button type="button" className="mt-2 text-xs underline text-muted-foreground" onClick={() => setShowRaw((v) => !v)}>
             {showRaw ? 'Show formatted' : 'Show raw'}
           </button>
