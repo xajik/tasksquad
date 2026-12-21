@@ -20,16 +20,31 @@ const codexHookReview = `  Hooks need review
   enter confirm · esc skip`
 
 func TestBlockingPrompt(t *testing.T) {
-	if got := blockingPrompt(codexHookReview); got != "Hooks need review" {
-		t.Fatalf("hook review: got %q", got)
+	for screen, want := range map[string]string{
+		codexHookReview: "Hooks need review",
+		"  Folder access\n  /root/worktrees/x\n  Trust this folder? Codex can read, edit, and run files here": "Trust this folder?",
+		" Trust this folder?\n /tmp/w1\n ❯ No, exit\n   Yes, I trust this folder":                             "Trust this folder?",
+		"> Do you trust the files in this folder?":                                                            "Do you trust",
+		"  WARNING: Claude Code running in Bypass Permissions mode":                                           "running in Bypass Permissions mode",
+	} {
+		if rule, ok := blockingPrompt(screen); !ok || rule.marker != want {
+			t.Fatalf("%q: got %q", screen, rule.marker)
+		}
 	}
-	if got := blockingPrompt("> Do you trust the files in this folder?"); got != "Do you trust" {
-		t.Fatalf("folder trust: got %q", got)
+	if rule, ok := blockingPrompt("• Ran git status\n  On branch main"); ok {
+		t.Fatalf("ordinary output flagged: %q", rule.marker)
 	}
-	if got := blockingPrompt("• Ran git status\n  On branch main"); got != "" {
-		t.Fatalf("ordinary output flagged: %q", got)
+	// Only prompts whose Esc turns something down are answered unattended: the
+	// hook review (hooks don't run) and outside imports (not loaded). Trust is never given.
+	safe := map[string]bool{"Hooks need review": true, "Allow external CLAUDE.md file imports?": true}
+	for _, rule := range blockingPrompts {
+		if (rule.key != "") != safe[rule.marker] || (rule.key != "" && rule.key != "Escape") {
+			t.Fatalf("unexpected answer for %q: %q", rule.marker, rule.key)
+		}
 	}
 }
+
+func noKeys(string, string) error { return nil }
 
 func TestWatchScreenFlagsAndClearsPrompt(t *testing.T) {
 	old := promptWatchInterval
@@ -41,11 +56,14 @@ func TestWatchScreenFlagsAndClearsPrompt(t *testing.T) {
 	a.st.tmuxSession = "tsq-x"
 
 	var mu sync.Mutex
-	screen := codexHookReview
+	screen := " Trust this folder?\n /tmp/w1"
 	set := func(s string) { mu.Lock(); screen = s; mu.Unlock() }
 	done := make(chan struct{})
 	go func() {
-		a.watchScreen("tsq-x", func(string) string { mu.Lock(); defer mu.Unlock(); return screen })
+		a.watchScreen("tsq-x", func(string) string { mu.Lock(); defer mu.Unlock(); return screen }, func(string, string) error {
+			t.Error("a folder-trust prompt was answered unattended")
+			return nil
+		})
 		close(done)
 	}()
 
@@ -72,11 +90,54 @@ func TestWatchScreenKeepsAHookFlag(t *testing.T) {
 	a.st.mode = ModeRunning
 	a.st.tmuxSession = "tsq-x"
 	a.st.tuiBlocked = true // set by an AskUserQuestion hook
-	go a.watchScreen("tsq-x", func(string) string { return "ordinary output" })
+	go a.watchScreen("tsq-x", func(string) string { return "ordinary output" }, noKeys)
 	time.Sleep(50 * time.Millisecond)
 	if !a.st.TUIBlocked() {
 		t.Fatal("the watcher cleared a flag a hook set")
 	}
+	a.st.mu.Lock()
+	a.st.tmuxSession = ""
+	a.st.mu.Unlock()
+}
+
+func TestWatchScreenSkipsHookReviewOnce(t *testing.T) {
+	old := promptWatchInterval
+	promptWatchInterval = 5 * time.Millisecond
+	defer func() { promptWatchInterval = old }()
+
+	a := New(config.AgentConfig{ID: "agent", Name: "codex", Command: "codex"})
+	a.st.mode = ModeRunning
+	a.st.tmuxSession = "tsq-x"
+
+	var mu sync.Mutex
+	var keys []string
+	screen := codexHookReview
+	press := func(session, key string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		keys = append(keys, session+":"+key)
+		if len(keys) == 1 {
+			screen = "› Ask Codex to do anything"
+		}
+		return nil
+	}
+	go a.watchScreen("tsq-x", func(string) string { mu.Lock(); defer mu.Unlock(); return screen }, press)
+	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return len(keys) == 1 }, "hook review not skipped")
+	time.Sleep(30 * time.Millisecond)
+	if a.st.TUIBlocked() {
+		t.Fatal("an answered prompt was flagged")
+	}
+
+	// It shows again and Esc no longer clears it: one more Esc, then the user is told.
+	mu.Lock()
+	screen = codexHookReview
+	mu.Unlock()
+	waitFor(t, func() bool { return a.st.TUIBlocked() }, "a prompt still showing after its answer was not flagged")
+	mu.Lock()
+	if len(keys) > 2 || keys[0] != "tsq-x:Escape" {
+		t.Fatalf("keys: %v", keys)
+	}
+	mu.Unlock()
 	a.st.mu.Lock()
 	a.st.tmuxSession = ""
 	a.st.mu.Unlock()

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -72,6 +73,18 @@ func TestCodexSkillPrompt(t *testing.T) {
 	} {
 		if got := FormatPrompt(&Codex{}, in); got != want {
 			t.Errorf("%q => %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestCodexTrustsWorkDirForOneRun(t *testing.T) {
+	p := &Codex{}
+	if got := p.WorkDirArgs("/root/workspace"); !reflect.DeepEqual(got, []string{"-c", `projects."/root/workspace".trust_level="trusted"`}) {
+		t.Fatalf("got %v", got)
+	}
+	for _, dir := range []string{"", `/w/a "b"`, `C:\w`, "/w\nx"} {
+		if got := p.WorkDirArgs(dir); got != nil {
+			t.Fatalf("%q: got %v, want nothing", dir, got)
 		}
 	}
 }

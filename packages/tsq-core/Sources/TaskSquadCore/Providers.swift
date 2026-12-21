@@ -65,12 +65,19 @@ public enum ProviderKind: String, CaseIterable, Sendable {
         }
     }
 
-    /// Trusts workDir for this agy process only: an untrusted folder opens a "Do you
-    /// trust this project?" dialog that nobody would answer. --settings is never saved.
+    /// Trusts workDir for this process only: an untrusted folder opens a trust dialog
+    /// that nobody would answer. agy's --settings and Codex's -c are never saved. A path
+    /// TOML would need escaped is left to the user's own Codex trust settings (Go: WorkDirArgs).
     public func workDirArguments(_ workDir: String) -> [String] {
-        guard self == .agy else { return [] }
-        let settings: GoJSONValue = ["trustedWorkspaces": [.string(workDir)]]
-        return ["--settings", settings.marshal()]
+        switch self {
+        case .agy:
+            let settings: GoJSONValue = ["trustedWorkspaces": [.string(workDir)]]
+            return ["--settings", settings.marshal()]
+        case .codex:
+            guard !workDir.isEmpty, !workDir.contains(where: { "\"\\\n\r\t".contains($0) }) else { return [] }
+            return ["-c", "projects.\"\(workDir)\".trust_level=\"trusted\""]
+        default: return []
+        }
     }
 
     /// Why command can't run any more, or nil (Go: provider.RetiredCommand).

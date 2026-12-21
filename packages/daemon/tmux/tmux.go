@@ -135,6 +135,11 @@ func CaptureScreen(session string) string {
 	return string(out)
 }
 
+// SendKey presses one named key (e.g. "Escape") in a tmux session.
+func SendKey(session, key string) error {
+	return exec.Command(tmuxBin, "send-keys", "-t", session, key).Run()
+}
+
 // SendEnter sends a bare Enter (C-m) to a tmux session without any preceding text.
 // Use for arrow-key menus or empty-input confirms.
 func SendEnter(session string) error {

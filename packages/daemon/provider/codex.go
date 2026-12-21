@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 // Codex runs an interactive TUI in tmux. notify is an argv array and Codex
@@ -36,6 +37,17 @@ func codexNotifyArgs(endpoint string) []string {
 // Ordinary prompts and Codex built-in slash commands are preserved.
 func (p *Codex) FormatPrompt(prompt string) string {
 	return codexSkillPrompt(prompt)
+}
+
+// WorkDirArgs trusts workDir for this run only. An untrusted folder opens
+// "Trust this folder?", which nobody would answer, and its only other choice
+// leaves the task. -c is never saved, so the user's config.toml stays as it is.
+// A path TOML would need escaped is left to the user's own trust settings.
+func (p *Codex) WorkDirArgs(workDir string) []string {
+	if workDir == "" || strings.ContainsAny(workDir, "\"\\\n\r\t") {
+		return nil
+	}
+	return []string{"-c", fmt.Sprintf(`projects."%s".trust_level="trusted"`, workDir)}
 }
 
 // InitialPromptArgs queues the first prompt inside Codex. Typing it into tmux

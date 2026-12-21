@@ -669,23 +669,37 @@ public actor DaemonEngine {
 
     /// Flags the task while its tmux screen shows a BlockingPrompt and clears the flag
     /// once the prompt is gone. Clears only a flag it set itself, never one a hook set.
+    /// Answers a prompt with its safe answer once per appearance, and flags the task when
+    /// a prompt needs a person or is still there after it (Go: Agent.watchScreen).
     private func watchBlockingPrompts(agentID: String, generation: UInt64, session: TmuxTaskSession, artifacts: RunArtifacts?) async {
-        var flagged = false
+        var flagged = false, answered = false
         while true {
             do { try await Task.sleep(for: timing.promptWatchInterval) } catch { return }
             guard let agent = agents[agentID], agent.state.generation == generation, agent.tmux?.name == session.name else { return }
             let screen = (try? await session.tmux.run(["capture-pane", "-t", session.name, "-p"])) ?? ""
             guard agents[agentID]?.state.generation == generation else { return }
-            let prompt = BlockingPrompt.find(in: screen)
-            if let prompt, !flagged {
+            guard let prompt = BlockingPrompt.find(in: screen) else {
+                answered = false
+                if flagged {
+                    flagged = false
+                    agents[agentID]?.state.setTUIBlocked(false)
+                    Log.info("[\(agent.configuration.name)] Terminal prompt answered")
+                }
+                continue
+            }
+            if let key = prompt.key, !answered {
+                answered = true
+                if (try? await session.tmux.run(["send-keys", "-t", session.name, key])) != nil {
+                    Log.info("[\(agent.configuration.name)] \"\(prompt.marker)\": \(prompt.answer)")
+                    try? await artifacts?.writeTimestamped("[EVENT] event=answered prompt=\"\(prompt.marker)\" key=\(key)")
+                    continue
+                }
+            }
+            if !flagged {
                 flagged = true
                 agents[agentID]?.state.setTUIBlocked(true)
-                Log.warn("[\(agent.configuration.name)] Waiting on a terminal prompt (\"\(prompt)\"): answer it in the task's live terminal")
-                try? await artifacts?.writeTimestamped("[EVENT] event=blocked prompt=\"\(prompt)\"")
-            } else if prompt == nil, flagged {
-                flagged = false
-                agents[agentID]?.state.setTUIBlocked(false)
-                Log.info("[\(agent.configuration.name)] Terminal prompt answered")
+                Log.warn("[\(agent.configuration.name)] Waiting on a terminal prompt (\"\(prompt.marker)\"): answer it in the task's live terminal")
+                try? await artifacts?.writeTimestamped("[EVENT] event=blocked prompt=\"\(prompt.marker)\"")
             }
         }
     }
