@@ -213,6 +213,16 @@
       "name": "Agent starts without a prompt"
     },
     {
+      "check": "opencode --version \u0026\u0026\n  jq -e '.permission == \"allow\" and .autoupdate == false' /root/.config/opencode/opencode.json",
+      "name": "OpenCode",
+      "optional": true
+    },
+    {
+      "check": "pi --version \u0026\u0026 jq -e '.[\"/root/workspace\"] == true' /root/.pi/agent/trust.json",
+      "name": "Pi",
+      "optional": true
+    },
+    {
       "check": "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'",
       "name": "sqlite-vec"
     },
@@ -271,7 +281,7 @@
       "name": "Agent configuration"
     },
     {
-      "check": "if grep -qs '^command = \"codex' /root/.tasksquad/config.toml; then codex login status; else claude auth status; fi",
+      "check": "commands=$(sed -n 's/^command = \"\\([a-z]*\\).*/\\1/p' /root/.tasksquad/config.toml | sort -u)\ntest -n \"$commands\" \u0026\u0026 for command in $commands; do\n  case \"$command\" in\n    claude) claude auth status ;;\n    codex) codex login status ;;\n    opencode) opencode --version ;;\n    pi) pi --list-models 2\u003e/dev/null | grep '^provider ' \u003e/dev/null ;;\n    *) false ;;\n  esac || exit 1\ndone",
       "name": "Provider login"
     },
     {
@@ -291,7 +301,7 @@
       "name": "Agent browser"
     },
     {
-      "check": "c=/root/.tasksquad/config.toml\nurl=$(sed -n 's/^url = \"\\(.*\\)\"$/\\1/p' \"$c\" | head -n 1)\nid=$(sed -n 's/^id = \"\\(.*\\)\"$/\\1/p' \"$c\" | head -n 1)\ntest -n \"$url\" \u0026\u0026 test -n \"$id\" \u0026\u0026\n  printf 'Authorization: Bearer %s\\n' \"$(cat /root/.tasksquad/sandbox-token)\" |\n  curl --max-time 15 -fsS -H @- -o /dev/null \"$url/daemon/user/commands?agent_id=$id\"",
+      "check": "c=/root/.tasksquad/config.toml\nurl=$(sed -n 's/^url = \"\\(.*\\)\"$/\\1/p' \"$c\" | head -n 1)\nids=$(sed -n 's/^id = \"\\(.*\\)\"$/\\1/p' \"$c\")\ntest -n \"$url\" \u0026\u0026 test -n \"$ids\" \u0026\u0026 for id in $ids; do\n  printf 'Authorization: Bearer %s\\n' \"$(cat /root/.tasksquad/sandbox-token)\" |\n    curl --max-time 15 -fsS -H @- -o /dev/null \"$url/daemon/user/commands?agent_id=$id\" || exit 1\ndone",
       "name": "TaskSquad connection"
     }
   ],

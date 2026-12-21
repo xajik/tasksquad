@@ -82,7 +82,12 @@ private actor SandboxFixture {
         let commands = (SandboxDependency.guest + SandboxDependency.runtime).flatMap { [$0.check, $0.install].compactMap { $0 } }
         var shared = box
         shared.mount = "/Volumes/Work/app"
-        for script in commands + [box.setup, shared.setup, try box.configure(token: "tsq_box_test")] {
+        var crowded = box
+        for provider in SandboxProvider.allCases {
+            crowded.members.append(.init(id: provider.rawValue, name: "Worker", provider: provider.rawValue, configName: crowded.configName(for: "Worker")))
+        }
+        XCTAssertEqual(crowded.members.map(\.configName), ["worker", "worker-2", "worker-3", "worker-4", "worker-5"])
+        for script in commands + [box.setup, shared.setup, try box.configure(token: "tsq_box_test"), try crowded.configure(token: nil)] {
             let result = try await SandboxRunner().execute(.init(executable: "/bin/bash", arguments: ["-n"], input: Data(script.utf8)))
             XCTAssertEqual(result.0, 0, script)
         }
@@ -137,14 +142,14 @@ extension SandboxTests {
         var box = SandboxMachine(id: "agent", team: "team", server: api.baseURL.absoluteString, name: "Worker",
                                  provider: "codex", folder: "worker", port: 16100, device: UUID())
         await manager.checkHealth(box)
-        XCTAssertNil(manager.problems[box.id], "an unfinished sandbox isn't checked")
+        XCTAssertNil(manager.problems[box.vm], "an unfinished sandbox isn't checked")
         box.configured = true
-        manager.states[box.id] = "Running"
+        manager.states[box.vm] = "Running"
         await manager.checkHealth(box)
-        XCTAssertEqual(manager.problems[box.id], ["No Codex hook to trust", "Agent guide"])
+        XCTAssertEqual(manager.problems[box.vm], ["No Codex hook to trust", "Agent guide"])
         let script = await scripts.last
         XCTAssertTrue(script.contains("echo 'failed Agent starts without a prompt'; fi"))
-        XCTAssertTrue(script.contains("then codex login status; else claude auth status; fi"), "a signed-out provider stalls every task")
+        XCTAssertTrue(script.contains("codex) codex login status ;;") && script.contains("claude) claude auth status ;;"), "a signed-out provider stalls every task")
         XCTAssertTrue(script.contains("(\nsystemctl is-active -q tsq\n) </dev/null >/dev/null 2>&1; then echo 'ok TaskSquad daemon running'"))
         XCTAssertFalse(script.contains("TaskSquad connection"), "the background loop doesn't call the server")
         XCTAssertEqual(manager.status(box).title, "Needs repair")
@@ -154,7 +159,7 @@ extension SandboxTests {
         XCTAssertFalse(script.contains("echo 'GitHub SSH key'"), "an extra the user didn't choose is not a problem")
         await scripts.heal()
         await manager.checkHealth(box)
-        XCTAssertEqual(manager.problems[box.id], [])
+        XCTAssertEqual(manager.problems[box.vm], [])
         XCTAssertNotEqual(manager.status(box).title, "Needs repair")
     }
 
@@ -166,21 +171,21 @@ extension SandboxTests {
         var box = fixture(SandboxFixture()).1
         box.configured = true
         box.extras = ["GitHub SSH key"]
-        manager.states[box.id] = "Running"
+        manager.states[box.vm] = "Running"
         await scripts.fail(["Agent guide", "TaskSquad connection", "GitHub SSH key", "OMLX on this Mac"])
         try await manager.verify(box)
-        let report = try XCTUnwrap(manager.reports[box.id])
+        let report = try XCTUnwrap(manager.reports[box.vm])
         XCTAssertEqual(report.checks.count, SandboxDependency.guest.count + SandboxDependency.runtime.count)
         XCTAssertEqual(report.names(.failed), ["GitHub SSH key", "Agent guide", "TaskSquad connection"])
         XCTAssertEqual(report.names(.skipped), ["OMLX on this Mac"])
-        XCTAssertEqual(manager.problems[box.id], ["GitHub SSH key", "Agent guide"], "the same list the background check keeps")
+        XCTAssertEqual(manager.problems[box.vm], ["GitHub SSH key", "Agent guide"], "the same list the background check keeps")
         // A run that stops early is an error, never a healthy sandbox.
         await scripts.stop()
         do { try await manager.verify(box); XCTFail("accepted a cut-off run") } catch {}
-        XCTAssertNil(manager.reports[box.id])
-        manager.reports[box.id] = report
+        XCTAssertNil(manager.reports[box.vm])
+        manager.reports[box.vm] = report
         do { try await manager.setUp(box) } catch {}
-        XCTAssertNil(manager.reports[box.id], "Repair makes the last result stale")
+        XCTAssertNil(manager.reports[box.vm], "Repair makes the last result stale")
     }
 }
 
@@ -492,24 +497,47 @@ extension SandboxTests {
         try render(manager, "sandbox-login")
         manager.work = nil; manager.awaitingLogin = false; manager.current = nil; manager.step = .agents
         manager.boxes[0].configured = true
-        manager.states[box.id] = "Running"
+        manager.states[box.vm] = "Running"
         manager.agents = [.init(id: box.id, name: box.name, lastSeen: Date(), device: box.device.uuidString, heartbeat: Date())]
         try render(manager, "sandbox-running")
+        manager.boxes[0].members += [
+            .init(id: "pi", name: "Researcher", provider: "pi", configName: "researcher", connected: true),
+            .init(id: "oc", name: "Reviewer", provider: "opencode", configName: "reviewer")
+        ]
+        manager.agents.append(.init(id: "pi", name: "Researcher", lastSeen: Date(), device: box.device.uuidString, heartbeat: Date()))
+        try render(manager, "sandbox-agents")
+        manager.agents.append(.init(id: "new", name: "Writer", lastSeen: nil, device: nil, heartbeat: nil))
+        manager.selection = "new"
+        manager.provider = "opencode"
+        try render(SandboxAddView(manager: manager, box: manager.boxes[0]), "sandbox-add", size: NSSize(width: 480, height: 440))
+        manager.current = manager.boxes[0]
+        manager.adding = manager.boxes[0].members[2]
+        manager.step = .waiting
+        manager.waitingOn = ["Worker", "Researcher"]
+        manager.work = Task {}
+        try render(SandboxWaitView(manager: manager), "sandbox-wait", size: NSSize(width: 420, height: 220))
+        manager.waitingOn = []
+        manager.message = "Waiting for running tasks to finish…"
+        try render(manager, "sandbox-adding")
+        manager.work = nil; manager.current = nil; manager.adding = nil; manager.step = .agents
         let checks = SandboxDependency.guest + SandboxDependency.runtime
         let results = { (failed: Set<String>) in
             SandboxReport(checks: checks.map { .init(id: $0.id, status: $0.optional ? .skipped : failed.contains($0.id) ? .failed : .ok) })
         }
-        manager.reports[box.id] = results([])
+        manager.reports[box.vm] = results([])
         try render(manager, "sandbox-verified")
-        manager.reports[box.id] = results(["rtk", "TaskSquad connection"])
-        manager.problems[box.id] = ["rtk"]
+        manager.reports[box.vm] = results(["rtk", "TaskSquad connection"])
+        manager.problems[box.vm] = ["rtk"]
         try render(manager, "sandbox-verify-failed")
     }
 
     private func render(_ manager: SandboxManager, _ name: String) throws {
-        let size = NSSize(width: 880, height: 900)
+        try render(SandboxWorkspace(manager: manager, live: false), name, size: NSSize(width: 880, height: 900))
+    }
+
+    private func render(_ root: some View, _ name: String, size: NSSize) throws {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        let view = NSHostingView(rootView: SandboxWorkspace(manager: manager, live: false))
+        let view = NSHostingView(rootView: root.background(Color(nsColor: .windowBackgroundColor)))
         window.contentView = view; defer { window.contentView = nil }
         window.setContentSize(size)
         view.layoutSubtreeIfNeeded()
@@ -531,5 +559,190 @@ extension SandboxTests {
         XCTAssertEqual(manager.step, .mac)
         XCTAssertEqual(manager.checks.count, 4)
         XCTAssertTrue(manager.checks.allSatisfy { $0.needsInstall || $0.state == .verified })
+    }
+}
+
+/// A server with one running sandbox and one free agent.
+private actor SandboxServer: HTTPTransport {
+    let device: String
+    var members: Set<String>
+    var busy: Set<String>
+    var deleted = Set<String>()
+    /// Whether an agent that joins ever checks in.
+    var answers = true
+    var calls = [String]()
+    init(device: UUID, members: Set<String>, busy: Set<String> = []) { self.device = device.uuidString; self.members = members; self.busy = busy }
+    func finish() { busy = [] }
+    func silence() { answers = false }
+    func delete(_ id: String) { deleted.insert(id); members.remove(id) }
+
+    func send(_ request: URLRequest) async throws -> HTTPResult {
+        let id = request.url!.lastPathComponent
+        switch request.httpMethod {
+        case "PUT":
+            let join = try JSONDecoder().decode(JSONValue.self, from: request.httpBody!)["join"] == .bool(true)
+            calls.append((join ? "join " : "claim ") + id)
+            guard !deleted.contains(id) else { return .init(data: Data(#"{"error":"agent_unavailable"}"#.utf8), status: 409) }
+            members.insert(id)
+            return .init(data: Data((join ? #"{"joined":true}"# : #"{"token":"tsq_box_fixture"}"#).utf8), status: 200)
+        case "DELETE":
+            calls.append("release " + id)
+            members.remove(id)
+            return .init(data: Data(#"{"ok":true}"#.utf8), status: 200)
+        default:
+            let rows = ["agent", "second"].filter { !deleted.contains($0) }.map { id in
+                let member = members.contains(id)
+                return #"{"id":"\#(id)","name":"\#(id)","sandbox_id":\#(member ? "\"\(device)\"" : "null"),"sandbox_seen":\#(member && answers ? "1234" : "null"),"busy":\#(busy.contains(id) ? 1 : 0)}"#
+            }
+            return .init(data: Data("{\"agents\":[\(rows.joined(separator: ","))]}".utf8), status: 200)
+        }
+    }
+}
+
+extension SandboxTests {
+    private func shared(_ script: SandboxScript, busy: Set<String> = [], second: Bool = false) -> (SandboxManager, SandboxServer) {
+        var box = fixture(SandboxFixture()).1
+        box.configured = true
+        if second { box.members = box.members + [.init(id: "second", name: "second", provider: "pi", configName: "second", connected: true)] }
+        let server = SandboxServer(device: box.device, members: second ? ["agent", "second"] : ["agent"], busy: busy)
+        let api = CustomerAPI(baseURL: URL(string: "https://fixture.invalid")!, transport: server) { _ in "fixture" }
+        let links = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = SandboxManager(client: api, team: "team", defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                     runner: SandboxRunner(execute: { await script.run($0) }, links: links))
+        manager.boxes = [box]
+        manager.states[box.vm] = "Running"
+        manager.provider = "pi"
+        return (manager, server)
+    }
+    private var second: SandboxManager.Agent { .init(id: "second", name: "second", lastSeen: nil, device: nil, heartbeat: nil) }
+    private func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<300 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+    private func configs(_ script: SandboxScript) async -> [String] { await script.ran.filter { $0.contains("config.toml <<") } }
+
+    func testConfigurationListsEveryAgent() throws {
+        var box = fixture(SandboxFixture()).1
+        let single = try box.configure(token: "tsq_box_test")
+        XCTAssertTrue(single.contains("name = \"worker\"\ncommand = \"codex --yolo\""), "unchanged for one agent")
+        box.members.append(.init(id: "b", name: "Pi", provider: "pi", configName: "pi"))
+        box.members.append(.init(id: "c", name: "OC", provider: "opencode", configName: "oc"))
+        let config = try box.configure(token: nil)
+        XCTAssertEqual(config.components(separatedBy: "[[agents]]").count, 4)
+        XCTAssertTrue(config.contains("id = \"b\"\nname = \"pi\"\ncommand = \"pi\"\nwork_dir = \"/root/workspace\""))
+        XCTAssertFalse(config.contains("tsq_box_"), "keeps the credential it has")
+        XCTAssertEqual(box.tools(for: box.members), ["Pi", "OpenCode"])
+        XCTAssertThrowsError(try box.configure(token: nil, for: []))
+        XCTAssertThrowsError(try box.configure(token: nil, for: [.init(id: "x\"", name: "", provider: "pi", configName: "x")]))
+        let saved = try JSONDecoder().decode(SandboxMachine.self, from: JSONEncoder().encode(box))
+        XCTAssertEqual(saved.members, box.members)
+    }
+
+    func testAddingWaitsForSignInAndRunningTasks() async throws {
+        let script = SandboxScript(failing: ["pi --list-models"])
+        let (manager, server) = shared(script, busy: ["agent"])
+        manager.perform { try await manager.add(self.second, to: manager.boxes[0]) }
+        try await until { manager.awaitingLogin }
+        XCTAssertEqual(manager.signingIn, .pi)
+        var calls = await server.calls
+        XCTAssertEqual(calls, [])
+        await script.pass("pi --list-models")
+        try await until { !manager.waitingOn.isEmpty }
+        XCTAssertEqual(manager.waitingOn, ["agent"], manager.error ?? "")
+        calls = await server.calls
+        XCTAssertEqual(calls, [], "nothing changes while a task runs")
+        await server.finish()
+        await manager.work?.value
+        XCTAssertNil(manager.error)
+        calls = await server.calls
+        XCTAssertEqual(calls, ["join second"])
+        XCTAssertEqual(manager.boxes[0].connected.map(\.id), ["agent", "second"])
+        let written = await configs(script)
+        XCTAssertEqual(written.count, 1)
+        XCTAssertFalse(written[0].contains("tsq_box_"))
+        let ran = await script.ran
+        XCTAssertFalse(ran.contains { $0.contains("systemctl restart tsq-browser") }, "the other agents' browser keeps running")
+        XCTAssertTrue(manager.eligible.isEmpty)
+    }
+
+    func testForceQuitSkipsTheWaitAndCancelKeepsTheAgentForLater() async throws {
+        let script = SandboxScript()
+        let (manager, server) = shared(script, busy: ["agent"])
+        manager.perform { try await manager.add(self.second, to: manager.boxes[0]) }
+        try await until { !manager.waitingOn.isEmpty }
+        manager.work?.cancel()
+        await manager.work?.value
+        XCTAssertNotNil(manager.error)
+        XCTAssertTrue(manager.waitingOn.isEmpty)
+        XCTAssertEqual(manager.boxes[0].members.map(\.connected), [true, false])
+        var written = await configs(script)
+        XCTAssertEqual(written, [])
+        manager.perform { try await manager.finishAdding(manager.boxes[0].members[1], to: manager.boxes[0]) }
+        try await until { !manager.waitingOn.isEmpty }
+        manager.forceQuit = true
+        await manager.work?.value
+        XCTAssertNil(manager.error)
+        XCTAssertEqual(manager.boxes[0].members.map(\.connected), [true, true])
+        let calls = await server.calls
+        XCTAssertEqual(calls, ["join second"])
+        written = await configs(script)
+        XCTAssertEqual(written.count, 1)
+    }
+
+    func testFailedAddPutsTheOtherAgentsBack() async throws {
+        let script = SandboxScript()
+        let (manager, server) = shared(script)
+        await server.silence()
+        manager.perform { try await manager.add(self.second, to: manager.boxes[0]) }
+        try await until { manager.message.contains("heartbeat") }
+        manager.work?.cancel()
+        await manager.work?.value
+        let written = await configs(script)
+        XCTAssertEqual(written.map { $0.components(separatedBy: "[[agents]]").count - 1 }, [2, 1])
+        XCTAssertEqual(manager.boxes[0].members.map(\.connected), [true, false])
+
+        let old = SandboxScript(failing: ["multi-agent-v1"])
+        let (outdated, untouched) = shared(old)
+        outdated.perform { try await outdated.add(self.second, to: outdated.boxes[0]) }
+        await outdated.work?.value
+        XCTAssertTrue(outdated.error?.contains("several agents") == true, outdated.error ?? "no error")
+        let calls = await untouched.calls
+        XCTAssertEqual(calls, [])
+    }
+
+    func testRemovingAnAgentKeepsTheOthers() async throws {
+        let script = SandboxScript()
+        let (manager, server) = shared(script, second: true)
+        manager.perform { try await manager.removeAgent(manager.boxes[0].members[0], from: manager.boxes[0]) }
+        await manager.work?.value
+        XCTAssertNil(manager.error)
+        XCTAssertEqual(manager.boxes[0].members.map(\.id), ["second"])
+        let written = await configs(script)
+        XCTAssertEqual(written.count, 1)
+        XCTAssertFalse(written[0].contains("id = \"agent\""))
+        manager.perform { try await manager.removeAgent(manager.boxes[0].members[0], from: manager.boxes[0]) }
+        await manager.work?.value
+        XCTAssertNotNil(manager.error, "the last one goes with the sandbox")
+        let calls = await server.calls
+        XCTAssertEqual(calls, ["release agent"])
+    }
+
+    func testRepairReconnectsEveryAgentAndNamesTheOnesThatAreGone() async throws {
+        let script = SandboxScript()
+        let (manager, server) = shared(script, second: true)
+        manager.current = manager.boxes[0]
+        manager.step = .login
+        var lost = try await manager.connect(manager.boxes[0])
+        XCTAssertEqual(lost, [])
+        await server.delete("agent")
+        manager.step = .login
+        lost = try await manager.connect(manager.boxes[0])
+        XCTAssertEqual(lost, ["Worker"])
+        let calls = await server.calls
+        XCTAssertEqual(calls, ["claim agent", "join second", "claim agent", "claim second"])
+        XCTAssertEqual(manager.boxes[0].members.map(\.connected), [false, true])
+        try await manager.remove(manager.boxes[0], trash: false)
+        let released = await server.calls.suffix(2)
+        XCTAssertEqual(Array(released), ["release agent", "release second"])
+        XCTAssertTrue(manager.boxes.isEmpty)
     }
 }

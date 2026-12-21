@@ -54,7 +54,7 @@ struct SandboxWorkspace: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(box.name).lineLimit(1)
-                                    Text(status.title).font(.caption).foregroundStyle(.secondary)
+                                    Text(box.members.count > 1 ? "\(box.members.count) agents · \(status.title)" : status.title).font(.caption).foregroundStyle(.secondary)
                                 }
                             } icon: { Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(status.color) }
                             .tag(SandboxManager.Page.box(box.device))
@@ -84,6 +84,7 @@ struct SandboxWorkspace: View {
                 await reload()
             }
         }
+        .sheet(isPresented: Binding(get: { !manager.waitingOn.isEmpty }, set: { _ in })) { SandboxWaitView(manager: manager) }
         // Someone who just created the agent on the web finds it here on return.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if live { Task { await reload() } }
@@ -114,10 +115,23 @@ extension SandboxManager {
     func status(_ box: SandboxMachine) -> (title: String, color: Color) {
         if current?.device == box.device, busy { return awaitingLogin ? ("Sign-in needed", .orange) : ("Setting up…", .blue) }
         guard box.configured else { return ("Setup incomplete", .orange) }
-        guard states[box.id] == "Running" else { return (states[box.id] ?? "Checking…", .gray) }
-        if problems[box.id]?.isEmpty == false { return ("Needs repair", .orange) }
-        let seen = agents.first { $0.device == box.device.uuidString }?.heartbeat
-        return seen.map { $0.timeIntervalSinceNow > -300 } == true ? ("Agent online", .green) : ("Agent offline", .orange)
+        guard states[box.vm] == "Running" else { return (states[box.vm] ?? "Checking…", .gray) }
+        if problems[box.vm]?.isEmpty == false { return ("Needs repair", .orange) }
+        let offline = box.connected.filter { !online($0, in: box) }.count
+        if box.members.count == 1 { return offline == 0 ? ("Agent online", .green) : ("Agent offline", .orange) }
+        if offline > 0 { return ("\(offline) of \(box.connected.count) agents offline", .orange) }
+        return box.connected.count < box.members.count ? ("Setup incomplete", .orange) : ("Agents online", .green)
+    }
+
+    func online(_ member: SandboxMachine.Member, in box: SandboxMachine) -> Bool {
+        agents.first { $0.id == member.id && $0.device == box.device.uuidString }?.heartbeat.map { $0.timeIntervalSinceNow > -300 } == true
+    }
+
+    func status(_ member: SandboxMachine.Member, in box: SandboxMachine) -> (title: String, color: Color) {
+        if busy, current?.device == box.device, adding?.id == member.id { return awaitingLogin ? ("Sign-in needed", .orange) : ("Setting up…", .blue) }
+        guard member.connected else { return ("Setup incomplete", .orange) }
+        guard states[box.vm] == "Running" else { return (states[box.vm] ?? "Checking…", .gray) }
+        return online(member, in: box) ? ("Online", .green) : ("Offline", .orange)
     }
 }
 
@@ -165,42 +179,127 @@ private struct LimaSection: View {
     }
 }
 
+extension SandboxManager {
+    /// An agent is chosen, and moving it here is agreed to if it ran elsewhere.
+    func canUse(takeover: Bool) -> Bool { selected.map { $0.lastSeen == nil || takeover } ?? false }
+}
+
+/// Which agent to run and with what: for a new sandbox, and to add an agent to one.
+private struct SandboxAgentSection: View {
+    @Bindable var manager: SandboxManager
+    @Binding var takeover: Bool
+    @State private var naming = false
+    @State private var name = ""
+
+    var body: some View {
+        Section {
+            if manager.eligible.isEmpty {
+                Text(manager.busy ? "Loading agents…" : "No agents are available.").foregroundStyle(.secondary)
+            } else {
+                Picker("Agent", selection: $manager.selection) {
+                    ForEach(manager.eligible) { agent in
+                        Text(agent.name + (agent.lastSeen == nil ? "" : " (offline)")).tag(agent.id)
+                    }
+                }.onChange(of: manager.selection) { takeover = false }.accessibilityIdentifier("sandbox-agent")
+            }
+            if let date = manager.selected?.lastSeen {
+                Toggle(isOn: $takeover) {
+                    Text("Move this agent to the sandbox")
+                    Text("It last ran elsewhere on \(date.formatted(date: .abbreviated, time: .shortened)). That daemon will stop receiving its tasks.")
+                }
+            }
+            Picker("Runs with", selection: $manager.provider) {
+                ForEach(SandboxProvider.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+            }.accessibilityIdentifier("sandbox-provider")
+            if SandboxProvider(rawValue: manager.provider)?.worksSignedOut == true {
+                Text("Uses OpenCode's free hosted models until you sign in to another provider.").font(.callout).foregroundStyle(.secondary)
+            }
+            Button("New Agent…") { name = ""; naming = true }.accessibilityIdentifier("sandbox-new-agent")
+        } header: { Text("Agent") } footer: {
+            Text("Lists agents that have never connected or have been offline for five minutes.").foregroundStyle(.secondary)
+        }
+        .alert("New Agent", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Cancel", role: .cancel) {}
+            Button("Create") {
+                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { manager.perform { try await manager.createAgent(named: name) } }
+            }
+        } message: { Text("The agent is added to this project.") }
+    }
+}
+
+/// Adds an agent to a sandbox that already works.
+struct SandboxAddView: View {
+    let manager: SandboxManager
+    let box: SandboxMachine
+    @State private var takeover = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                SandboxAgentSection(manager: manager, takeover: $takeover)
+                Section {
+                    Text("It shares the sandbox's folder, tools and sign-ins with \(box.members.map(\.name).formatted()). Agents working at the same time can change the same files.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let error = manager.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+                }
+            }
+            .formStyle(.grouped).disabled(manager.busy)
+            HStack {
+                if manager.busy { ProgressView().controlSize(.small); Text(manager.message).foregroundStyle(.secondary) }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Add Agent") {
+                    guard let agent = manager.selected else { return }
+                    dismiss()
+                    manager.perform { try await manager.add(agent, to: box) }
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                .disabled(manager.busy || !manager.canUse(takeover: takeover)).accessibilityIdentifier("sandbox-add-confirm")
+            }.padding(14).background(.bar)
+        }
+        .frame(width: 480, height: 440)
+    }
+}
+
+/// A restart ends open work, so it waits for that unless the user would rather not.
+struct SandboxWaitView: View {
+    let manager: SandboxManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Waiting for running tasks to finish").font(.headline)
+            }
+            Text("The sandbox has to restart its daemon, and \(manager.waitingOn.formatted()) \(manager.waitingOn.count == 1 ? "has" : "have") an open task or Portal. This continues by itself when that ends.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("If you force quit, running tasks start again after the restart, and open Portals close.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Force Quit Tasks", role: .destructive) { manager.forceQuit = true }
+                    .disabled(manager.forceQuit).accessibilityIdentifier("sandbox-force-quit")
+                Spacer()
+                Button("Cancel", role: .cancel) { manager.work?.cancel() }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(20).frame(width: 420)
+    }
+}
+
 /// Choose the agent, folder and VM size, then create everything with one button.
 private struct SandboxForm: View {
     @Bindable var manager: SandboxManager
     @State private var takeover = false
-    @State private var naming = false
-    @State private var name = ""
 
     private static let gigabytes = Int(ProcessInfo.processInfo.physicalMemory / 1_073_741_824)
 
     var body: some View {
         Form {
             LimaSection(manager: manager)
-            Section {
-                if manager.eligible.isEmpty {
-                    Text(manager.busy ? "Loading agents…" : "No agents are available.").foregroundStyle(.secondary)
-                } else {
-                    Picker("Agent", selection: $manager.selection) {
-                        ForEach(manager.eligible) { agent in
-                            Text(agent.name + (agent.lastSeen == nil ? "" : " (offline)")).tag(agent.id)
-                        }
-                    }.onChange(of: manager.selection) { takeover = false }.accessibilityIdentifier("sandbox-agent")
-                }
-                if let date = manager.selected?.lastSeen {
-                    Toggle(isOn: $takeover) {
-                        Text("Move this agent to the sandbox")
-                        Text("It last ran elsewhere on \(date.formatted(date: .abbreviated, time: .shortened)). That daemon will stop receiving its tasks.")
-                    }
-                }
-                Picker("Runs with", selection: $manager.provider) {
-                    Text("Claude Code").tag("claude")
-                    Text("Codex").tag("codex")
-                }
-                Button("New Agent…") { name = ""; naming = true }.accessibilityIdentifier("sandbox-new-agent")
-            } header: { Text("Agent") } footer: {
-                Text("Lists agents that have never connected or have been offline for five minutes.").foregroundStyle(.secondary)
-            }
+            SandboxAgentSection(manager: manager, takeover: $takeover)
             Section {
                 LabeledContent("Shared folder") {
                     if let mount = manager.mount { SandboxPath(path: mount) }
@@ -228,7 +327,7 @@ private struct SandboxForm: View {
                 }
             }
             Section {
-                ForEach(SandboxDependency.guest.filter(\.optional)) { item in
+                ForEach(SandboxDependency.guest.filter { $0.optional && $0.provider == nil }) { item in
                     Toggle(isOn: Binding(get: { manager.extras.contains(item.id) }, set: {
                         if $0 { manager.extras.insert(item.id) } else { manager.extras.remove(item.id) }
                     })) {
@@ -238,7 +337,7 @@ private struct SandboxForm: View {
                     }
                 }
                 DisclosureGroup("Everything that will be installed") {
-                    ForEach(SandboxDependency.guest.filter { $0.install != nil && !$0.optional }) { item in
+                    ForEach(SandboxDependency.guest.filter { $0.install != nil && (!$0.optional || $0.provider?.rawValue == manager.provider) }) { item in
                         DisclosureGroup(item.id) {
                             Text(item.install ?? "").font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -259,18 +358,10 @@ private struct SandboxForm: View {
                     if let agent = manager.selected { manager.perform { try await manager.create(agent) } }
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
-                .disabled(manager.busy || manager.lima != .ready || manager.selected == nil || (manager.selected?.lastSeen != nil && !takeover))
+                .disabled(manager.busy || manager.lima != .ready || !manager.canUse(takeover: takeover))
                 .accessibilityIdentifier("sandbox-create")
             }.padding(14).background(.bar)
         }
-        .alert("New Agent", isPresented: $naming) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") {
-                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty { manager.perform { try await manager.createAgent(named: name) } }
-            }
-        } message: { Text("The agent is added to this project.") }
     }
 
     private func chooseFolder() {
@@ -298,10 +389,15 @@ private struct SandboxDetail: View {
     let box: SandboxMachine
     @State private var removing = false
     @State private var trash = false
+    @State private var addingAgent = false
+    @State private var leaving: SandboxMachine.Member?
 
     private var active: Bool { manager.current?.device == box.device && manager.step != .agents }
-    private var running: Bool { manager.states[box.id] == "Running" }
-    private var providerName: String { box.provider == "codex" ? "Codex" : "Claude Code" }
+    private var running: Bool { manager.states[box.vm] == "Running" }
+    private var providers: String { Set(box.members.map(\.cli.title)).sorted().formatted() }
+    private var signIns: String {
+        Set((manager.adding.map { [$0] } ?? box.members).map(\.cli).filter { !$0.worksSignedOut }.map(\.title)).sorted().formatted()
+    }
 
     var body: some View {
         Form {
@@ -318,7 +414,7 @@ private struct SandboxDetail: View {
                 }
             }
             LimaSection(manager: manager)
-            if !active, let problems = manager.problems[box.id], !problems.isEmpty {
+            if !active, let problems = manager.problems[box.vm], !problems.isEmpty {
                 Section {
                     Label {
                         VStack(alignment: .leading, spacing: 4) {
@@ -329,11 +425,13 @@ private struct SandboxDetail: View {
                     Button("Repair") { setUp() }.disabled(manager.busy)
                 }
             }
-            if active { progress } else if box.configured { controls; verification } else {
+            if active { progress } else if !box.configured {
                 Section { Text("Setup didn't finish. Resume it to continue from where it stopped.") }
             }
+            if box.configured { agents }
+            if !active, box.configured { controls; verification }
             Section("Configuration") {
-                LabeledContent("Runs with", value: providerName)
+                if !box.configured { LabeledContent("Runs with", value: providers) }
                 LabeledContent("Shared folder") { SandboxPath(path: box.workspace.path) }
                 LabeledContent("In the sandbox", value: "/root/workspace")
                 LabeledContent("VM name") { Text(box.vm).textSelection(.enabled) }
@@ -352,13 +450,18 @@ private struct SandboxDetail: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $addingAgent) { SandboxAddView(manager: manager, box: box) }
+        .confirmationDialog("Remove \(leaving?.name ?? "the agent") from this sandbox?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                            titleVisibility: .visible, presenting: leaving) { member in
+            Button("Remove", role: .destructive) { manager.perform { try await manager.removeAgent(member, from: box) } }
+        } message: { _ in Text("It stops getting tasks here and stays in your project. The sandbox's files and sign-ins are kept.") }
         .confirmationDialog("Delete \(box.name)'s sandbox?", isPresented: $removing, titleVisibility: .visible) {
             Button(box.mount == nil ? "Delete VM and Keep Folder" : "Delete VM", role: .destructive) {
                 manager.perform { try await manager.remove(box, trash: false) }
             }
             if box.mount == nil { Button("Delete VM and Move Folder to Trash", role: .destructive) { trash = true } }
         } message: {
-            Text("The VM's disk, sign-ins and memory will be lost. The agent stays in your project."
+            Text("The VM's disk, sign-ins and memory will be lost. \(box.members.count == 1 ? "The agent stays" : "All \(box.members.count) agents stay") in your project."
                  + (box.mount.map { " Your folder \($0) will not be changed." } ?? ""))
         }
         .alert("Move all files in the shared folder to the Trash?", isPresented: $trash) {
@@ -368,13 +471,42 @@ private struct SandboxDetail: View {
     }
 
     private func setUp() { manager.perform { try await manager.setUp(box) } }
+    private func resume(_ member: SandboxMachine.Member) { manager.perform { try await manager.finishAdding(member, to: box) } }
+
+    private var agents: some View {
+        Section {
+            ForEach(box.members) { member in
+                let status = manager.status(member, in: box)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(member.name)
+                        Text(member.cli.title).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Label { Text(status.title) } icon: { Image(systemName: "circle.fill").font(.system(size: 8)).foregroundStyle(status.color) }
+                        .foregroundStyle(.secondary)
+                    if !member.connected, !manager.busy { Button("Resume") { resume(member) }.disabled(!running) }
+                    Menu {
+                        Button("Sign In…") { manager.terminal(box, member.cli.login) }.disabled(!running)
+                        Button("Remove from Sandbox…", role: .destructive) { leaving = member }
+                            .disabled(manager.busy || box.members.count == 1)
+                    } label: { Image(systemName: "ellipsis.circle") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions for \(member.name)")
+                }
+            }
+            Button("Add Agent…") { manager.error = nil; addingAgent = true }
+                .disabled(manager.busy || !running).accessibilityIdentifier("sandbox-add-agent")
+        } header: { Text("Agents") } footer: {
+            Text("Agents in a sandbox share its folder, tools and sign-ins.").foregroundStyle(.secondary)
+        }
+    }
 
     @ViewBuilder private var primary: some View {
         if manager.busy {
             if active { Button("Pause") { manager.work?.cancel() }.help("Stop setup. You can resume it later.") }
             else { ProgressView().controlSize(.small) }
         } else if !box.configured || active {
-            Button("Resume Setup") { setUp() }.buttonStyle(.borderedProminent).disabled(manager.lima != .ready)
+            Button("Resume Setup") { if let member = manager.adding, box.configured { resume(member) } else { setUp() } }.buttonStyle(.borderedProminent).disabled(manager.lima != .ready)
         } else if running {
             Button("Restart") { control("Restart") }
             Button("Stop") { control("Stop") }
@@ -386,17 +518,21 @@ private struct SandboxDetail: View {
     private func control(_ action: String) { manager.perform { try await manager.control(box, action: action) } }
 
     @ViewBuilder private var progress: some View {
-        Section("Setup") {
-            stage(.mac, "Prepare this Mac")
-            stage(.vm, "Create the VM and mount the folder")
+        Section(manager.adding.map { "Adding \($0.name)" } ?? "Setup") {
+            if manager.adding == nil {
+                stage(.mac, "Prepare this Mac")
+                stage(.vm, "Create the VM and mount the folder")
+            }
             stage(.ubuntu, "Install tools")
-            stage(.login, "Sign in to \(providerName)")
+            if !signIns.isEmpty { stage(.login, "Sign in to \(signIns)") }
+            if manager.adding != nil { stage(.waiting, "Wait for running tasks") }
             stage(.connecting, "Connect and start the agent")
         }
-        if manager.awaitingLogin {
+        if manager.awaitingLogin, let provider = manager.signingIn {
             Section {
-                Text("Sign in to \(providerName) inside the sandbox. Setup continues by itself when you're done.")
-                Button("Sign In in Terminal") { manager.terminal(box, box.login) }.buttonStyle(.borderedProminent)
+                Text("Sign in to \(provider.title) inside the sandbox. Setup continues by itself when you're done.")
+                if let hint = provider.loginHint { Text(hint).foregroundStyle(.secondary) }
+                Button("Sign In in Terminal") { manager.terminal(box, provider.login) }.buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("sandbox-login")
             }
         }
@@ -443,7 +579,7 @@ private struct SandboxDetail: View {
     private var verification: some View {
         Section {
             HStack {
-                if let report = manager.reports[box.id] {
+                if let report = manager.reports[box.vm] {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(report.ok ? "All \(report.total) checks passed" : "\(report.names(.failed).count) of \(report.total) checks failed")
@@ -457,10 +593,10 @@ private struct SandboxDetail: View {
                     Text(running ? "Not verified yet" : "Start the sandbox to verify it.").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(manager.reports[box.id] == nil ? "Verify" : "Verify Again") { manager.perform { try await manager.verify(box) } }
+                Button(manager.reports[box.vm] == nil ? "Verify" : "Verify Again") { manager.perform { try await manager.verify(box) } }
                     .disabled(manager.busy || !running).accessibilityIdentifier("sandbox-verify")
             }
-            if let report = manager.reports[box.id] {
+            if let report = manager.reports[box.vm] {
                 ForEach(report.checks.filter { $0.status == .failed }) { row($0) }
                 if !report.ok { Text("Repair reinstalls what's missing and reconnects the agent.").font(.callout).foregroundStyle(.secondary) }
                 DisclosureGroup("All checks") { ForEach(report.checks) { row($0) } }

@@ -10,19 +10,27 @@ public struct SandboxDependency: Identifiable, Sendable {
     public var existing: String?
     /// Asks the TaskSquad server, so it runs when someone verifies and not in the app's background loop.
     public var online = false
+    /// Only sandboxes with an agent on this provider need it, and for them it isn't optional.
+    public var provider: SandboxProvider?
     public enum State: String, Sendable {
         case pending, checking, missing, incompatible, installing, verified, failed, skipped
     }
     public var state: State = .pending
 
     public init(_ name: String, _ check: String, _ install: String? = nil, optional: Bool = false, existing: String? = nil,
-                online: Bool = false) {
+                online: Bool = false, provider: SandboxProvider? = nil) {
         id = name
         self.check = check
         self.install = install
         self.optional = optional
         self.existing = existing
         self.online = online
+        self.provider = provider
+    }
+
+    /// The optional items that agents on these providers need.
+    public static func required(by providers: Set<SandboxProvider>) -> Set<String> {
+        Set(guest.filter { $0.provider.map(providers.contains) == true }.map(\.id))
     }
 
     public var needsInstall: Bool { state == .missing || state == .incompatible }
@@ -124,6 +132,25 @@ public struct SandboxDependency: Identifiable, Sendable {
                 test -s "$f" || echo '{}' > "$f"
                 jq '.hasCompletedOnboarding = true | .projects["/root/workspace"].hasTrustDialogAccepted = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
                 """),
+            // Tasks run unattended, so nothing may ask for permission or offer an upgrade.
+            .init("OpenCode", """
+                opencode --version &&
+                  jq -e '.permission == "allow" and .autoupdate == false' /root/.config/opencode/opencode.json
+                """, """
+                opencode --version || npm install -g opencode-ai
+                mkdir -p /root/.config/opencode
+                f=/root/.config/opencode/opencode.json
+                test -s "$f" || echo '{}' > "$f"
+                jq '.permission = "allow" | .autoupdate = false' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+                """, optional: true, provider: .opencode),
+            // Untrusted, Pi would skip the extension that reports a task's result, without saying so.
+            .init("Pi", "pi --version && jq -e '.[\"/root/workspace\"] == true' /root/.pi/agent/trust.json", """
+                pi --version || npm install -g @earendil-works/pi-coding-agent
+                install -d -m 700 /root/.pi /root/.pi/agent
+                f=/root/.pi/agent/trust.json
+                test -s "$f" || echo '{}' > "$f"
+                jq '.["/root/workspace"] = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+                """, optional: true, provider: .pi),
             .init("sqlite-vec", "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'", """
                 python3 -m venv /opt/agent-memory/venv
                 /opt/agent-memory/venv/bin/pip install sqlite-vec
@@ -181,7 +208,13 @@ public struct SandboxDependency: Identifiable, Sendable {
               test -s /root/.tasksquad/sandbox-token && test "$(stat -c %a /root/.tasksquad/sandbox-token)" = 600
             """),
         .init("Provider login", """
-            if grep -qs '^command = "codex' /root/.tasksquad/config.toml; then codex login status; else claude auth status; fi
+            commands=$(sed -n 's/^command = "\\([a-z]*\\).*/\\1/p' /root/.tasksquad/config.toml | sort -u)
+            test -n "$commands" && for command in $commands; do
+              case "$command" in
+            \(SandboxProvider.allCases.map { "    \($0.rawValue)) \($0.loginCheck) ;;" }.joined(separator: "\n"))
+                *) false ;;
+              esac || exit 1
+            done
             """),
         .init("TaskSquad daemon running", "systemctl is-active -q tsq"),
         .init("TaskSquad keepalive", "systemctl is-active -q tsq-keepalive.timer"),
@@ -196,10 +229,11 @@ public struct SandboxDependency: Identifiable, Sendable {
         .init("TaskSquad connection", """
             c=/root/.tasksquad/config.toml
             url=$(sed -n 's/^url = "\\(.*\\)"$/\\1/p' "$c" | head -n 1)
-            id=$(sed -n 's/^id = "\\(.*\\)"$/\\1/p' "$c" | head -n 1)
-            test -n "$url" && test -n "$id" &&
+            ids=$(sed -n 's/^id = "\\(.*\\)"$/\\1/p' "$c")
+            test -n "$url" && test -n "$ids" && for id in $ids; do
               printf 'Authorization: Bearer %s\\n' "$(cat /root/.tasksquad/sandbox-token)" |
-              curl --max-time 15 -fsS -H @- -o /dev/null "$url/daemon/user/commands?agent_id=$id"
+                curl --max-time 15 -fsS -H @- -o /dev/null "$url/daemon/user/commands?agent_id=$id" || exit 1
+            done
             """, online: true)
     ]
 

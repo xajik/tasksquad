@@ -2,7 +2,22 @@ import Foundation
 import TaskSquadCore
 import TaskSquadMacPlatform
 
+/// A Lima VM and the agents it runs. `id`, `name` and `provider` are the first agent's, as saved before a sandbox
+/// could have several; read `members` for the agents it has now.
 struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
+    struct Member: Codable, Identifiable, Equatable, Sendable {
+        let id: String
+        let name: String
+        let provider: String
+        /// The agent's name in the daemon's configuration and logs.
+        let configName: String
+        var takeover = false
+        /// Whether the sandbox's daemon runs it. False until its setup finishes.
+        var connected = false
+
+        var cli: SandboxProvider { SandboxProvider(rawValue: provider) ?? .claude }
+    }
+
     let id: String
     let team: String
     let server: String
@@ -22,6 +37,24 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     var disk: Int?
     /// Optional tools to install, by `SandboxDependency.id`.
     var extras: [String]?
+    /// Nil in a sandbox that never had more than its first agent.
+    var agents: [Member]?
+
+    var members: [Member] {
+        get { agents ?? [Member(id: id, name: name, provider: provider, configName: folder, takeover: takeoverApproved, connected: configured)] }
+        set { agents = newValue }
+    }
+    var connected: [Member] { members.filter(\.connected) }
+    /// The optional checks that count: tools the user chose, and what these agents' providers need.
+    func tools(for members: [Member]) -> Set<String> {
+        Set(extras ?? []).union(SandboxDependency.required(by: Set(members.map(\.cli))))
+    }
+    /// An unused name for an agent in the daemon's configuration.
+    func configName(for name: String) -> String {
+        let slug = Self.slug(name)
+        let used = Set(members.map(\.configName))
+        return ([slug] + (2...99).map { "\(slug)-\($0)" }).first { !used.contains($0) } ?? UUID().uuidString.lowercased()
+    }
 
     static let guestAgent = "/var/tmp/tsq-ssh-agent.sock"
     /// Created by sandbox-browser on first start. The noVNC viewer asks for it.
@@ -30,7 +63,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     var vm: String { "tsq-" + device.uuidString.prefix(12).lowercased() }
     static var root: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".tsq/sandbox") }
     var workspace: URL { mount.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? Self.root.appendingPathComponent(folder) }
-    var path: [String] { ["teams", team, "sandboxes", id] }
+    func path(_ member: Member) -> [String] { ["teams", team, "sandboxes", member.id] }
 
     static func slug(_ name: String) -> String {
         let clean = name.lowercased().split { !$0.isASCII || (!$0.isLetter && !$0.isNumber) }.joined(separator: "-")
@@ -125,13 +158,9 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         """
     }
 
-    var loginCheck: String { provider == "codex" ? "codex login status" : "claude auth status" }
-
-    var login: [String] { provider == "codex" ? ["codex", "login", "--device-auth"] : ["claude", "auth", "login"] }
-
     /// Writes the machine guide. A managed folder gets it as workspace files; a chosen folder is
     /// the user's own project, so its guide stays inside the VM.
-    private var guide: String {
+    var guide: String {
         let fill = "s/<Project>/TaskSquad/g;s/<machine>/sandbox/g;s|`http://<machine-host>:6080/vnc.html` with a password|the TaskSquad Browser button (password protected)|g;s|unit `sandbox-browser`|unit `tsq-browser`|g;" +
             "s|http://<machine-host>:6080/vnc.html|the TaskSquad Browser button|g;" +
             "s/<repo>/project/g;s/<owner>/your-account/g;s/both logged in/selected provider signed in/g"
@@ -157,6 +186,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
               memory add "TaskSquad sandbox provisioned" --kind work --tags setup
               touch /root/.tasksquad/provisioned
             fi
+            # OpenCode reads Claude Code's guide; Pi has its own place for one.
+            if test -d /root/.pi/agent && ! test -e /root/.pi/agent/AGENTS.md; then cp /root/.codex/AGENTS.md /root/.pi/agent/AGENTS.md; fi
             """
         }
         return """
@@ -272,37 +303,47 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     curl --retry 10 --retry-connrefused --retry-delay 1 -fsS localhost:9222/json/version | jq -e .Browser
     """ }
 
-    func configure(token: String) throws -> String {
-        guard token.hasPrefix("tsq_box_"), token.allSatisfy({ $0.isLetter || $0.isNumber || "_-".contains($0) }),
-              id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
+    static let supportsSeveralAgents = "tsq --sandbox-support | grep -x multi-agent-v1 >/dev/null"
+
+    /// Points the daemon at these agents (by default, all of them) and restarts it. Without a token it keeps the one it has.
+    func configure(token: String?, for agents: [Member]? = nil) throws -> String {
+        let agents = agents ?? members
+        let plain = { (text: String) in !text.isEmpty && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) } }
+        guard token.map({ $0.hasPrefix("tsq_box_") && plain($0) }) ?? true,
+              !agents.isEmpty, agents.allSatisfy({ plain($0.id) && plain($0.configName) }),
               let url = URL(string: server), url.scheme == "https", url.host != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               !server.contains(where: { "\"\\\r\n".contains($0) }) else {
             throw ConfigurationError("Invalid sandbox credentials or HTTPS server address.")
         }
-        let command = provider == "codex" ? "codex --yolo" : "claude --dangerously-skip-permissions"
+        let credential = token.map { """
+        printf '%s' '\($0)' > sandbox-token.new
+        chmod 600 sandbox-token.new
+        mv sandbox-token.new sandbox-token
+        """ } ?? "test -s sandbox-token"
+        let list = agents.map { """
+        [[agents]]
+        id = "\($0.id)"
+        name = "\($0.configName)"
+        command = "\($0.cli.command)"
+        work_dir = "/root/workspace"
+        """ }.joined(separator: "\n")
         return """
         umask 077
         cd /root/.tasksquad
-        printf '%s' '\(token)' > sandbox-token.new
-        chmod 600 sandbox-token.new
-        mv sandbox-token.new sandbox-token
+        \(credential)
         echo '\(device.uuidString)' > device-id
         cat > config.toml <<'TOML'
         [server]
         url = "\(server)"
-        [[agents]]
-        id = "\(id)"
-        name = "\(folder)"
-        command = "\(command)"
-        work_dir = "/root/workspace"
+        \(list)
         [update]
         auto = true
         TOML
         chmod 600 config.toml
         # A tsq that updates itself (and rolls back a version that can't reach
         # the server) replaces the hourly script; an older one keeps it.
-        if tsq --sandbox-support | grep -qx self-update-v1; then
+        if tsq --sandbox-support | grep -x self-update-v1 >/dev/null; then
           systemctl disable --now tsq-autoupdate.timer || true
           systemctl enable tsq
           systemctl restart tsq
