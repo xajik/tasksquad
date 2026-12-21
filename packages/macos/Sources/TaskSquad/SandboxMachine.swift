@@ -130,7 +130,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     /// What a running, connected sandbox needs beyond its installed tools, so a task can start at all.
     var runtimeChecks: [(String, String)] {
         [("\(provider == "codex" ? "Codex" : "Claude") login", loginCheck),
-         ("TaskSquad daemon running", "systemctl is-active -q tsq")]
+         ("TaskSquad daemon running", "systemctl is-active -q tsq"),
+         ("TaskSquad keepalive", "systemctl is-active -q tsq-keepalive.timer")]
     }
     var login: [String] { provider == "codex" ? ["codex", "login", "--device-auth"] : ["claude", "auth", "login"] }
 
@@ -184,6 +185,56 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         """
     }
 
+    /// Keeps the daemon running once the sandbox is configured: enabled, started when it is down
+    /// (systemd's own Restart= stops at a disabled or stopped unit), and restarted when it has been
+    /// up for a while without polling (`~/.tasksquad/alive`, which an older tsq doesn't write).
+    static let keepalive = """
+    cat > /usr/local/bin/tsq-keepalive <<'SCRIPT'
+    #!/bin/bash
+    # Keeps the TaskSquad daemon running: started when down, restarted when it hangs.
+    STALE=${STALE:-1200}
+    log() { logger -t tsq-keepalive "$*"; }
+    [ -f /root/.tasksquad/config.toml ] || exit 0  # not configured yet
+    systemctl is-enabled -q tsq || { systemctl enable -q tsq; log "enabled tsq again"; }
+    state=$(systemctl show tsq -p ActiveState --value)
+    case "$state" in
+      active) ;;
+      activating|reloading) exit 0 ;;  # restarting by itself
+      *) systemctl reset-failed tsq 2>/dev/null
+         if systemctl start tsq; then log "started tsq (it was $state)"; else log "could not start tsq (it was $state)"; fi
+         exit 0 ;;
+    esac
+    alive=/root/.tasksquad/alive
+    [ -f "$alive" ] || exit 0
+    since=$(systemctl show tsq -p ActiveEnterTimestampMonotonic --value)
+    up=$(( $(cut -d. -f1 /proc/uptime) - since / 1000000 ))
+    age=$(( $(date +%s) - $(stat -c %Y "$alive") ))
+    if [ "$up" -gt "$STALE" ] && [ "$age" -gt "$STALE" ]; then
+      log "tsq has not polled for ${age}s; restarting it"
+      systemctl restart tsq
+    fi
+    SCRIPT
+    chmod 755 /usr/local/bin/tsq-keepalive
+    cat > /etc/systemd/system/tsq-keepalive.service <<'UNIT'
+    [Unit]
+    Description=Keep the TaskSquad daemon running
+    [Service]
+    Type=oneshot
+    ExecStart=/usr/local/bin/tsq-keepalive
+    UNIT
+    cat > /etc/systemd/system/tsq-keepalive.timer <<'UNIT'
+    [Unit]
+    Description=Check the TaskSquad daemon every minute
+    [Timer]
+    OnBootSec=2min
+    OnUnitActiveSec=1min
+    AccuracySec=10s
+    [Install]
+    WantedBy=timers.target
+    UNIT
+    """
+    private var keepalive: String { Self.keepalive }
+
     var setup: String { """
     install -d -m 700 /root/.tasksquad /root/.claude /root/.codex /root/.ssh
     mkdir -p /root/worktrees /etc/systemd/system/tsq.service.d
@@ -200,6 +251,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     cat > /etc/systemd/system/tsq.service.d/sandbox.conf <<'UNIT'
     [Unit]
     RequiresMountsFor=/root/workspace
+    # Never stop restarting it; tsq-keepalive covers what Restart= can't.
+    StartLimitIntervalSec=0
     [Service]
     ExecStartPre=/usr/bin/mountpoint -q /root/workspace
     EnvironmentFile=-/etc/environment
@@ -217,10 +270,12 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     [Install]
     WantedBy=multi-user.target
     UNIT
+    \(keepalive)
     # Keeps /run/user/0, which the keyring needs, at boot and after root logs out.
     loginctl enable-linger root
     systemctl daemon-reload
     systemctl enable tsq-browser
+    systemctl enable --now tsq-keepalive.timer
     # Stop a viewer started by an older, passwordless version of sandbox-browser.
     pkill -x x11vnc || true
     pkill -f websockify || true

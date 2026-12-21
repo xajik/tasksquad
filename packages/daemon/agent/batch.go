@@ -2,6 +2,8 @@ package agent
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -208,6 +210,7 @@ func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController) {
 		select {
 		case <-timer.C:
 			doPoll()
+			markAlive()
 		case <-ctrl.triggerCh:
 			// Force-poll: drain pending timer tick to avoid a double poll.
 			if !timer.Stop() {
@@ -218,6 +221,7 @@ func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController) {
 			}
 			logger.Info("[batch] force-poll triggered")
 			doPoll()
+			markAlive()
 		}
 	}
 }
@@ -241,5 +245,16 @@ func OnHeartbeat(f func()) { onHeartbeat.Store(&f) }
 func heartbeatOK() {
 	if f := onHeartbeat.Load(); f != nil {
 		(*f)()
+	}
+}
+
+// AliveFile is touched after every poll attempt, reached or not, so a watchdog
+// (the sandbox's tsq-keepalive) can tell a daemon that hangs from one that runs.
+func AliveFile() string { return filepath.Join(config.DefaultDir(), "alive") }
+
+func markAlive() {
+	now := time.Now()
+	if err := os.Chtimes(AliveFile(), now, now); err != nil {
+		os.WriteFile(AliveFile(), nil, 0o600) //nolint:errcheck
 	}
 }
