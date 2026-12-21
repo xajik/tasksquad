@@ -48,10 +48,12 @@ func main() {
 		case "sandbox":
 			os.Exit(sandboxcmd.Run(os.Args[2:], os.Stdout, os.Stderr))
 		case "--sandbox-support":
-			fmt.Println("agent-token-v1")
-			// The daemon installs its own updates (update.auto) and rolls back
-			// one that can't reach the server, so the sandbox's script can retire.
-			fmt.Println("self-update-v1")
+			// self-update-v1: the daemon installs its own updates (update.auto) and
+			// rolls back one that can't reach the server, so the sandbox's script
+			// can retire. multi-agent-v1: one daemon runs every agent in the
+			// sandbox, on one credential. A single write, so `| grep -q` under
+			// pipefail can't fail on a closed pipe.
+			fmt.Print("agent-token-v1\nself-update-v1\nmulti-agent-v1\n")
 			return
 		case "init":
 			authcmd.RunInit() //nolint:errcheck
@@ -174,10 +176,6 @@ func runDaemon() {
 	})
 
 	if os.Getenv("TSQ_SANDBOX_TOKEN_FILE") != "" {
-		if len(cfg.Agents) != 1 {
-			startupError(fmt.Errorf("sandbox requires exactly one agent"))
-			os.Exit(1)
-		}
 		if _, err := auth.GetToken(cfg.Firebase.APIKey, cfg.Server.URL); err != nil {
 			startupError(err)
 			os.Exit(1)
