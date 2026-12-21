@@ -105,13 +105,57 @@ extension SandboxTests {
         let hooks = SandboxDependency.guest.first { $0.id == "rtk hooks" }
         XCTAssertFalse(hooks?.install?.contains("--codex") ?? true)
         XCTAssertFalse(hooks?.check.contains(".codex") ?? true)
-        XCTAssertTrue(box.setup.contains("rtk init -g --codex --uninstall"))
-        XCTAssertTrue(box.setup.contains("ln -sf \"/root/.local/bin/$tool\" \"/usr/local/bin/$tool\""))
+        let codex = SandboxDependency.guest.first { $0.id == "No Codex hook to trust" }
+        XCTAssertEqual(codex?.install, "rtk init -g --codex --uninstall")
+        // The runner's own shell has /root/.local/bin on PATH, so this check must not rely on it.
+        let path = SandboxDependency.guest.first { $0.id == "Tools on PATH" }
+        XCTAssertTrue(path?.check.hasPrefix("env -i PATH=/usr/local/bin:/usr/bin:/bin") ?? false)
+        XCTAssertTrue(path?.install?.contains("ln -sf \"/root/.local/bin/$tool\" \"/usr/local/bin/$tool\"") ?? false)
         XCTAssertTrue(box.setup.contains("the repository the task names"))
         // Guides from earlier versions lose only their stale sentences.
         XCTAssertTrue(box.setup.contains("sed -i -e 's|`/root/workspace/project` (clone of github.com/your-account/project)|"))
         XCTAssertTrue(box.setup.contains("in Codex there is no hook"))
         XCTAssertTrue(SandboxDependency.source.hasSuffix("/4d54acd95b7ccd07332906af27775a2d25bd62ba"))
+    }
+}
+
+extension SandboxTests {
+    /// A running sandbox reports what it fails, so the user knows to repair it before a task stalls.
+    func testHealthCheckNamesWhatIsBroken() async throws {
+        let api = CustomerAPI(baseURL: URL(string: "https://fixture.invalid")!) { _ in "fixture" }
+        let scripts = SandboxScripts()
+        let manager = SandboxManager(client: api, team: "team", defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                     runner: SandboxRunner { await scripts.run($0) })
+        var box = SandboxMachine(id: "agent", team: "team", server: api.baseURL.absoluteString, name: "Worker",
+                                 provider: "codex", folder: "worker", port: 16100, device: UUID())
+        await manager.checkHealth(box)
+        XCTAssertNil(manager.problems[box.id], "an unfinished sandbox isn't checked")
+        box.configured = true
+        manager.states[box.id] = "Running"
+        await manager.checkHealth(box)
+        XCTAssertEqual(manager.problems[box.id], ["No Codex hook to trust", "Agent guide"])
+        XCTAssertEqual(manager.status(box).title, "Needs repair")
+        let script = await scripts.last
+        let calls = await scripts.count
+        XCTAssertEqual(calls, 1, "one pass, not one VM call per check")
+        XCTAssertTrue(script.contains("then echo 'Tools on PATH'; fi"))
+        XCTAssertFalse(script.contains("echo 'GitHub SSH key'"), "an extra the user didn't choose is not a problem")
+        await scripts.heal()
+        await manager.checkHealth(box)
+        XCTAssertEqual(manager.problems[box.id], [])
+        XCTAssertNotEqual(manager.status(box).title, "Needs repair")
+    }
+}
+
+private actor SandboxScripts {
+    var broken = true
+    var count = 0
+    var last = ""
+    func heal() { broken = false }
+    func run(_ spec: ProcessSpecification) -> (Int32, String) {
+        count += 1
+        last = spec.input.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        return (0, broken ? "No Codex hook to trust\nAgent guide\n" : "")
     }
 }
 

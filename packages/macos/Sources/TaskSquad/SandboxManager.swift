@@ -39,6 +39,8 @@ import TaskSquadPortal
     var error: String?
     var work: Task<Void, Never>?
     var states = [String: String]()
+    /// What each running sandbox fails, by name: empty when healthy, absent until checked.
+    var problems = [String: [String]]()
     var boxes: [SandboxMachine] {
         didSet { defaults.set(try? JSONEncoder().encode(boxes), forKey: Self.storage) }
     }
@@ -115,6 +117,7 @@ import TaskSquadPortal
         try await checkLima()
         for box in local {
             states[box.id] = (try? await runner.status(box)) ?? "Lima unavailable"
+            Task { await checkHealth(box) }
         }
         try await loadAgents()
         message = ""
@@ -365,6 +368,18 @@ import TaskSquadPortal
         boxes.removeAll { $0.device == box.device }
         page = .new
         try await refresh()
+    }
+
+    /// Runs every setup check inside a running sandbox in one pass, so the user learns what to repair before
+    /// a task stalls on it (a Codex hook nobody can trust, a tool missing from an agent's PATH, a stale guide).
+    func checkHealth(_ box: SandboxMachine) async {
+        guard box.configured, states[box.id] == "Running" else { problems[box.id] = nil; return }
+        let extras = Set(box.extras ?? [])
+        let checks = SandboxDependency.guest.filter { !$0.optional || extras.contains($0.id) }.map { ($0.id, $0.check) }
+            + [("Agent guide", box.guideCheck)]
+        let script = checks.map { "if ! (\n\($0.1)\n) >/dev/null 2>&1; then echo '\($0.0)'; fi" }.joined(separator: "\n")
+        guard let (code, output) = try? await runner.shell(box, script), code == 0 else { return }
+        problems[box.id] = output.split(separator: "\n").map(String.init)
     }
 
     /// The browser viewer's password stays in the VM and is read only when asked for.

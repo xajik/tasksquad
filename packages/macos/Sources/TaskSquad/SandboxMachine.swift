@@ -128,6 +128,11 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     var loginCheck: String { provider == "codex" ? "codex login status" : "claude auth status" }
     var login: [String] { provider == "codex" ? ["codex", "login", "--device-auth"] : ["claude", "auth", "login"] }
 
+    static let staleGuide = "grep -qsE '(clone of github.com/your-account/project)|hooks rewrite shell commands to'"
+
+    /// Passes while the machine guide has none of the sentences Repair rewrites.
+    var guideCheck: String { "! \(Self.staleGuide) \(mount == nil ? "/root/workspace/AGENTS.md" : "/root/.codex/AGENTS.md")" }
+
     /// Writes the machine guide. A managed folder gets it as workspace files; a chosen folder is
     /// the user's own project, so its guide stays inside the VM.
     private var guide: String {
@@ -143,7 +148,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
             "s|Output-compressing proxy; hooks rewrite shell commands to `rtk <cmd>` automatically.|" +
             "Output-compressing proxy. In Claude Code a hook rewrites shell commands to `rtk <cmd>` automatically; " +
             "in Codex there is no hook, so prefix long-output commands (`rtk git log`, `rtk ls`) yourself.|g"
-        let isStale = "grep -qsE '(clone of github.com/your-account/project)|hooks rewrite shell commands to'"
+        let isStale = Self.staleGuide
         guard mount == nil else {
             return """
             for f in /root/.codex/AGENTS.md /root/.claude/CLAUDE.md; do
@@ -183,11 +188,6 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     grep -qF '[projects."/root/workspace"]' /root/.codex/config.toml 2>/dev/null ||
       printf '\\n[projects."/root/workspace"]\\ntrust_level = "trusted"\\n' >> /root/.codex/config.toml
     # An earlier setup gave Codex an rtk hook, which blocks every task until a person trusts it.
-    if grep -qs 'rtk hook codex' /root/.codex/hooks.json; then rtk init -g --codex --uninstall; fi
-    # Agents' shells may not have /root/.local/bin on PATH, as in the setup repository.
-    for tool in uv browser-harness browser-use; do
-      if test -x "/root/.local/bin/$tool"; then ln -sf "/root/.local/bin/$tool" "/usr/local/bin/$tool"; fi
-    done
     getent group agentmem || groupadd agentmem
     install -d -m 2775 -g agentmem /var/lib/agent-memory
     memory info

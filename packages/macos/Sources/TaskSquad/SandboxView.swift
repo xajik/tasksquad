@@ -94,6 +94,8 @@ struct SandboxWorkspace: View {
         // Notices Lima installed outside the app.
         if manager.lima != .ready { try? await manager.checkLima() }
         try? await manager.loadAgents()
+        // A sandbox can break after setup (a tool update, a hook a task added): keep its warning current.
+        for box in manager.local where !manager.busy { await manager.checkHealth(box) }
     }
 
     private func banner(_ error: String) -> some View {
@@ -112,6 +114,7 @@ extension SandboxManager {
         if current?.device == box.device, busy { return awaitingLogin ? ("Sign-in needed", .orange) : ("Setting up…", .blue) }
         guard box.configured else { return ("Setup incomplete", .orange) }
         guard states[box.id] == "Running" else { return (states[box.id] ?? "Checking…", .gray) }
+        if problems[box.id]?.isEmpty == false { return ("Needs repair", .orange) }
         let seen = agents.first { $0.device == box.device.uuidString }?.heartbeat
         return seen.map { $0.timeIntervalSinceNow > -300 } == true ? ("Agent online", .green) : ("Agent offline", .orange)
     }
@@ -314,6 +317,17 @@ private struct SandboxDetail: View {
                 }
             }
             LimaSection(manager: manager)
+            if !active, let problems = manager.problems[box.id], !problems.isEmpty {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Needs repair").bold()
+                            Text("Tasks can stall or fail until these are fixed: \(problems.formatted()).").foregroundStyle(.secondary)
+                        }
+                    } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
+                    Button("Repair") { setUp() }.disabled(manager.busy)
+                }
+            }
             if active { progress } else if box.configured { controls } else {
                 Section { Text("Setup didn't finish. Resume it to continue from where it stopped.") }
             }

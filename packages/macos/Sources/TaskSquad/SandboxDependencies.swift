@@ -67,6 +67,11 @@ struct SandboxDependency: Identifiable, Sendable {
             .init("uv", "uv --version", "curl -LsSf https://astral.sh/uv/install.sh | sh"),
             .init("browser-harness", "command -v browser-harness", "uv tool install browser-harness"),
             .init("browser-use", "command -v browser-use", "uv tool install browser-use"),
+            // Setup's own shell has /root/.local/bin on PATH, but an agent's shell may not: link the tools
+            // where every shell finds them, as the setup repository does.
+            .init("Tools on PATH", "env -i PATH=/usr/local/bin:/usr/bin:/bin sh -c 'command -v uv && command -v browser-harness && command -v browser-use' >/dev/null", """
+                for tool in uv browser-harness browser-use; do ln -sf "/root/.local/bin/$tool" "/usr/local/bin/$tool"; done
+                """),
             .init("Browser skill", "test -f /root/.agents/skills/browser-harness/SKILL.md", """
                 skills add browser-use/browser-harness -g -y
                 mkdir -p /root/.claude/skills
@@ -93,6 +98,7 @@ struct SandboxDependency: Identifiable, Sendable {
                 install -d -m 700 /root/.claude
                 rtk init -g --agent claude --auto-patch
                 """),
+            .init("No Codex hook to trust", "! grep -qs 'rtk hook codex' /root/.codex/hooks.json", "rtk init -g --codex --uninstall"),
             .init("sqlite-vec", "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'", """
                 python3 -m venv /opt/agent-memory/venv
                 /opt/agent-memory/venv/bin/pip install sqlite-vec
