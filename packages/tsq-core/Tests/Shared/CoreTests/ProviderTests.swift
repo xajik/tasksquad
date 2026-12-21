@@ -51,7 +51,7 @@ final class ProviderTests: PlatformTestCase {
         XCTAssertEqual(ProviderKind.codex.formatPrompt("run /tsq-attach-image now, not a/tsq-x"), "run $tsq-attach-image now, not a/tsq-x")
         XCTAssertEqual(ProviderKind.claudeCode.formatPrompt("/tsq-x"), "/tsq-x")
         XCTAssertEqual(ProviderKind.codex.initialPromptArguments("hi"), ["--", "hi"])
-        XCTAssertEqual(ProviderKind.codex.extraArguments, ["--no-alt-screen"])
+        XCTAssertEqual(ProviderKind.codex.extraArguments, ["--no-alt-screen", "-c", "check_for_update_on_startup=false"])
     }
 
     func testWorkDirHookFilesMergeWithExistingSettings() throws {

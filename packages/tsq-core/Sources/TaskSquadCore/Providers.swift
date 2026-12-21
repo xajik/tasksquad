@@ -46,7 +46,8 @@ public enum ProviderKind: String, CaseIterable, Sendable {
     public var interactive: Bool { self != .stdout && self != .pi }
     public var extraArguments: [String] {
         switch self {
-        case .codex: ["--no-alt-screen"]
+        // An update notice at startup would stop an unattended Codex task.
+        case .codex: ["--no-alt-screen", "-c", "check_for_update_on_startup=false"]
         case .opencode: ["--print-logs"]
         default: []
         }

@@ -396,13 +396,17 @@ Existing Codex permissions and hook trust remain in force.
 
 An agent CLI that opens on a question never reaches its prompt, so TaskSquad
 handles startup prompts the same way every time. Each Codex run also gets
-`-c projects."<work_dir>".trust_level="trusted"`, so the agent's own folder never
-asks for trust; it is not saved to `config.toml`. While a task runs, the daemon
-checks its screen every 5 seconds. It answers only prompts whose Esc turns
+`-c projects."<work_dir>".trust_level="trusted"` and
+`-c check_for_update_on_startup=false`, so the agent's own folder never asks for
+trust and no update notice appears; neither is saved to `config.toml`. While a
+task runs, the daemon checks its screen every 5 seconds. A prompt counts only
+while its text is in the last 40 lines and a selection cursor (`❯`/`›`) points at
+one of its options, so a reply that quotes the text is left alone (a key pressed
+mid-turn would interrupt it). It answers only prompts whose Esc turns
 something down: Codex's "Hooks need review" (continue without trusting, so new
 hooks don't run) and Claude Code's external CLAUDE.md imports (disabled). It
 never gives trust. Any other startup prompt (folder trust, Claude Code's bypass
-warning) is shown in the portal as "Agent is waiting on a terminal prompt" for
+warning, a sign-in screen) is shown in the portal as "Agent is waiting on a terminal prompt" for
 you to answer in the live terminal.
 
 Skills use `.agents/skills/<name>/SKILL.md`; synced custom agents use

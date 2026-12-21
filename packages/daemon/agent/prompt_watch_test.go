@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,14 +23,27 @@ const codexHookReview = `  Hooks need review
 func TestBlockingPrompt(t *testing.T) {
 	for screen, want := range map[string]string{
 		codexHookReview: "Hooks need review",
-		"  Folder access\n  /root/worktrees/x\n  Trust this folder? Codex can read, edit, and run files here": "Trust this folder?",
-		" Trust this folder?\n /tmp/w1\n ❯ No, exit\n   Yes, I trust this folder":                             "Trust this folder?",
-		"> Do you trust the files in this folder?":                                                            "Do you trust",
-		"  WARNING: Claude Code running in Bypass Permissions mode":                                           "running in Bypass Permissions mode",
+		"  Folder access\n  /root/worktrees/x\n  Trust this folder? Codex can read\n› 1. Trust and continue\n  2. Back to Agent Command Center": "Trust this folder?",
+		" Trust this folder?\n /tmp/w1\n ❯ No, exit\n   Yes, I trust this folder":                                                               "Trust this folder?",
+		"> Do you trust the files in this folder?\n❯ 1. Yes, proceed\n  2. No, exit":                                                            "Do you trust",
+		"  WARNING: Claude Code running in Bypass Permissions mode\n  ❯ No, exit\n    Yes, I accept":                                            "running in Bypass Permissions mode",
+		"  Allow external CLAUDE.md file imports?\n  ❯ No, disable external imports":                                                            "Allow external CLAUDE.md file imports?",
+		"  Update available! 0.179 -> 0.180\n› 1. Update now\n  2. Skip\n  3. Skip until next version":                                          "Update available",
+		"  Sign in with ChatGPT to use Codex":                                                                                                   "Sign in with ChatGPT",
 	} {
 		if rule, ok := blockingPrompt(screen); !ok || rule.marker != want {
 			t.Fatalf("%q: got %q", screen, rule.marker)
 		}
+	}
+	// A turn that prints the prompt's words (reading this file, say) is not the
+	// prompt: no selection cursor on its options, so no key and no flag.
+	quoted := "• Read prompt_watch.go\n  {marker: \"Hooks need review\", options: \"Trust all and continue\"}\n› Ask Codex to do anything"
+	if rule, ok := blockingPrompt(quoted); ok {
+		t.Fatalf("quoted text matched %q", rule.marker)
+	}
+	// Only the last 40 lines count: an old dialog scrolled up is gone.
+	if _, ok := blockingPrompt(codexHookReview + strings.Repeat("\nworking", 40)); ok {
+		t.Fatal("a dialog scrolled off the bottom 40 lines matched")
 	}
 	if rule, ok := blockingPrompt("• Ran git status\n  On branch main"); ok {
 		t.Fatalf("ordinary output flagged: %q", rule.marker)
@@ -56,7 +70,7 @@ func TestWatchScreenFlagsAndClearsPrompt(t *testing.T) {
 	a.st.tmuxSession = "tsq-x"
 
 	var mu sync.Mutex
-	screen := " Trust this folder?\n /tmp/w1"
+	screen := " Trust this folder?\n /tmp/w1\n ❯ No, exit\n   Yes, I trust this folder"
 	set := func(s string) { mu.Lock(); screen = s; mu.Unlock() }
 	done := make(chan struct{})
 	go func() {

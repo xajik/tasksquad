@@ -88,3 +88,9 @@ func TestCodexTrustsWorkDirForOneRun(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexSkipsTheUpdateCheck(t *testing.T) {
+	if got := (&Codex{}).ExtraArgs(); !reflect.DeepEqual(got, []string{"--no-alt-screen", "-c", "check_for_update_on_startup=false"}) {
+		t.Fatalf("got %v", got)
+	}
+}

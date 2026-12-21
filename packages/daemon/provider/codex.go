@@ -17,9 +17,12 @@ func (p *Codex) CLIName() string                          { return "codex" }
 func (p *Codex) UsesHooks() bool                          { return true }
 func (p *Codex) Env(_ int) []string                       { return nil }
 func (p *Codex) Stdin(prompt string) string               { return prompt }
-func (p *Codex) ExtraArgs() []string                      { return []string{"--no-alt-screen"} }
 func (p *Codex) Setup(_ string, _ int, _, _ string) error { return nil }
 
+// ExtraArgs: an update notice at startup would stop an unattended task.
+func (p *Codex) ExtraArgs() []string {
+	return []string{"--no-alt-screen", "-c", "check_for_update_on_startup=false"}
+}
 func (p *Codex) SetupArgs(port int, agentID, taskID string) []string {
 	q := url.Values{"agent": {agentID}, "task_id": {taskID}}
 	return codexNotifyArgs(fmt.Sprintf("http://127.0.0.1:%d/hooks/codex?%s", port, q.Encode()))
