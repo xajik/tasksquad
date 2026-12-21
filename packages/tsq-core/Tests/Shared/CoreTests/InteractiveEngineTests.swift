@@ -146,6 +146,28 @@ private actor InteractiveWorker {
         return (engine, server, home)
     }
 
+    func testOpenCodeGetsItsPromptOnlyOnceItsInputBoxIsDrawn() async throws {
+        let tmux = try tmuxConnection()
+        defer { Task { _ = try? await tmux.run(["kill-server"]) } }
+        // Drops what is typed while it loads, as the real one does on a slow machine.
+        let script = """
+        #!/bin/bash
+        cd "$(dirname "$0")"
+        while read -r -t 2 early; do echo "$early" >> early; done
+        echo 'tab agents  ctrl+p commands'
+        IFS= read -r line; echo "$line" > typed
+        sleep 30
+        """
+        let (engine, server, home) = try await makeEngine(script: script, binary: "opencode", worker: InteractiveWorker(), tmux: tmux, errors: { _ in })
+        defer { try? FileManager.default.removeItem(at: home) }
+        try await engine.start()
+        let typed = home.appendingPathComponent("bin/typed")
+        try await wait { FileManager.default.fileExists(atPath: typed.path) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("bin/early").path), "typed before the box was drawn")
+        await engine.stop()
+        await server.stop()
+    }
+
     func testClaudeRunsInTmuxPausesOnStopHookTakesReplyAndAutoCloses() async throws {
         let tmux = try tmuxConnection()
         defer { Task { _ = try? await tmux.run(["kill-server"]) } }

@@ -54,6 +54,9 @@ public enum ProviderKind: String, CaseIterable, Sendable {
     }
     public var environment: [String: String] { [:] }
 
+    /// On screen once the CLI has an input box; what is typed before that is lost (Go: ReadyMarker).
+    var readyMarker: String? { self == .opencode ? "ctrl+p" : nil }
+
     /// Codex and agy queue their first prompt from argv; typing it at startup could
     /// answer a trust or onboarding dialog instead.
     public var promptInArguments: Bool { self == .codex || self == .agy }

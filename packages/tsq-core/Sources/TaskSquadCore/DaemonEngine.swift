@@ -635,6 +635,7 @@ public actor DaemonEngine {
             if !provider.promptInArguments {
                 do {
                     try await Task.sleep(for: timing.readyWait)
+                    if let marker = provider.readyMarker { try await session.waitForScreen(marker, limit: timing.readyMarkerWait) }
                     try await session.sendText(formatted, timing: timing)
                 } catch is CancellationError { }
                 catch { report(ConfigurationError("[\(agent.configuration.name)] Could not type prompt into tmux: \(error.localizedDescription)")) }

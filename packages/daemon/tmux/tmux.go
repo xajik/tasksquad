@@ -45,6 +45,17 @@ func WaitForReady() {
 	time.Sleep(SessionReadyWait)
 }
 
+// WaitForScreen returns once marker is on the session's screen, or after limit,
+// or when the session is gone.
+func WaitForScreen(session, marker string, limit time.Duration) {
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline) && HasSession(session); {
+		if strings.Contains(CaptureScreen(session), marker) {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
 // SendKeys sends text to a tmux session, waits SubmitWait, then sends Enter
 // (C-m) as a separate call. Use for single-line prompts or keypress replies.
 func SendKeys(session, text string) error {

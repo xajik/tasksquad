@@ -207,6 +207,11 @@ export const TaskSquadPlugin = async ({ client }) => {
 	return os.WriteFile(filepath.Join(pluginDir, "tasksquad.ts"), []byte(plugin), 0644)
 }
 
+// ReadyMarker is on screen once the TUI has an input box. What is typed before
+// that is lost, and a first start on a small machine outlasts the fixed wait.
+// (--prompt would queue it, but OpenCode ignores that together with --session.)
+func (p *OpenCode) ReadyMarker() string { return "ctrl+p" }
+
 func (p *OpenCode) UsesHooks() bool                       { return true }
 func (p *OpenCode) Stdin(prompt string) string            { return prompt }
 func (p *OpenCode) Env(_ int) []string                    { return nil }

@@ -5,6 +5,8 @@ import Foundation
 public struct InteractiveTiming: Sendable {
     /// Time for a CLI's TUI to initialise before the first prompt is typed.
     public var readyWait: Duration = .seconds(15)
+    /// How much longer a CLI with a ready marker may take to show it (Go: readyMarkerWait).
+    public var readyMarkerWait: Duration = .seconds(45)
     /// Prompt text and Enter are separate send-keys calls; merged, Claude's TUI misses Enter.
     public var submitWait: Duration = .seconds(2)
     /// Delay before typing an inbox reply into a paused session.
@@ -124,6 +126,16 @@ struct TmuxTaskSession: Sendable {
         _ = try await tmux.run(["paste-buffer", "-p", "-b", "tsq-codex-reply", "-t", name])
         try await Task.sleep(for: timing.submitWait)
         _ = try await tmux.run(["send-keys", "-t", name, "C-m"])
+    }
+
+    /// Returns once `marker` is on the screen, after `limit`, or when the session is gone.
+    func waitForScreen(_ marker: String, limit: Duration) async throws {
+        let deadline = ContinuousClock.now.advanced(by: limit)
+        while ContinuousClock.now < deadline, let screen = try? await tmux.run(["capture-pane", "-t", name, "-p"]) {
+            if screen.contains(marker) { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        try Task.checkCancellation()
     }
 
     func capture() async -> String {

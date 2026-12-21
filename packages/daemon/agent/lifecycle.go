@@ -127,6 +127,10 @@ func buildBasePrompt(subject string, rawMsgs any) string {
 	return strings.TrimSpace(sb.String())
 }
 
+// readyMarkerWait is how much longer than tmux.SessionReadyWait a CLI with a
+// ReadyMarker may take to show it before the prompt is typed anyway.
+const readyMarkerWait = 45 * time.Second
+
 func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup string) {
 	_, graphTask := task["graph"].(map[string]any)
 	if graphTask {
@@ -408,6 +412,9 @@ func (a *Agent) startTask(cfg *config.Config, task map[string]any, memoryRollup 
 
 		if len(initialArgs) == 0 {
 			tmux.WaitForReady()
+			if p, ok := a.prov.(interface{ ReadyMarker() string }); ok {
+				tmux.WaitForScreen(sessionName, p.ReadyMarker(), readyMarkerWait)
+			}
 			tmux.SendPrompt(sessionName, stdinData) //nolint:errcheck
 		}
 
