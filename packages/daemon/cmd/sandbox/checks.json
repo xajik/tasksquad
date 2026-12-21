@@ -1,0 +1,317 @@
+{
+  "guest": [
+    {
+      "check": ". /etc/os-release \u0026\u0026 test \"$ID:$VERSION_ID\" = ubuntu:24.04",
+      "name": "Ubuntu 24.04"
+    },
+    {
+      "check": "test -d /run/systemd/system",
+      "name": "systemd"
+    },
+    {
+      "check": "mountpoint -q /root/workspace \u0026\u0026 test -w /root/workspace",
+      "name": "Workspace"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' ca-certificates | grep -qx 'install ok installed'",
+      "name": "ca-certificates"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' git | grep -qx 'install ok installed'",
+      "name": "git"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' openssh-client | grep -qx 'install ok installed'",
+      "name": "openssh-client"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' curl | grep -qx 'install ok installed'",
+      "name": "curl"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' jq | grep -qx 'install ok installed'",
+      "name": "jq"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' unzip | grep -qx 'install ok installed'",
+      "name": "unzip"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' tmux | grep -qx 'install ok installed'",
+      "name": "tmux"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' sudo | grep -qx 'install ok installed'",
+      "name": "sudo"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' build-essential | grep -qx 'install ok installed'",
+      "name": "build-essential"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' sqlite3 | grep -qx 'install ok installed'",
+      "name": "sqlite3"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' python3 | grep -qx 'install ok installed'",
+      "name": "python3"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' python3-venv | grep -qx 'install ok installed'",
+      "name": "python3-venv"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' python3-pip | grep -qx 'install ok installed'",
+      "name": "python3-pip"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' dbus-user-session | grep -qx 'install ok installed'",
+      "name": "dbus-user-session"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' gnome-keyring | grep -qx 'install ok installed'",
+      "name": "gnome-keyring"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' libsecret-tools | grep -qx 'install ok installed'",
+      "name": "libsecret-tools"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' xvfb | grep -qx 'install ok installed'",
+      "name": "xvfb"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' openbox | grep -qx 'install ok installed'",
+      "name": "openbox"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' x11vnc | grep -qx 'install ok installed'",
+      "name": "x11vnc"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' novnc | grep -qx 'install ok installed'",
+      "name": "novnc"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' websockify | grep -qx 'install ok installed'",
+      "name": "websockify"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' xterm | grep -qx 'install ok installed'",
+      "name": "xterm"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' x11-utils | grep -qx 'install ok installed'",
+      "name": "x11-utils"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' xdotool | grep -qx 'install ok installed'",
+      "name": "xdotool"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' xclip | grep -qx 'install ok installed'",
+      "name": "xclip"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' scrot | grep -qx 'install ok installed'",
+      "name": "scrot"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' fonts-liberation | grep -qx 'install ok installed'",
+      "name": "fonts-liberation"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' fonts-noto-color-emoji | grep -qx 'install ok installed'",
+      "name": "fonts-noto-color-emoji"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' fonts-ipafont-gothic | grep -qx 'install ok installed'",
+      "name": "fonts-ipafont-gothic"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' fonts-wqy-zenhei | grep -qx 'install ok installed'",
+      "name": "fonts-wqy-zenhei"
+    },
+    {
+      "check": "dpkg-query -W -f='${Status}' fonts-freefont-ttf | grep -qx 'install ok installed'",
+      "name": "fonts-freefont-ttf"
+    },
+    {
+      "check": "node -e 'process.exit(Number(process.versions.node.split(\".\")[0]) \u003c 22 ? 1 : 0)'",
+      "name": "Node.js 22+"
+    },
+    {
+      "check": "npm --version",
+      "name": "npm"
+    },
+    {
+      "check": "claude --version",
+      "name": "claude"
+    },
+    {
+      "check": "codex --version",
+      "name": "codex"
+    },
+    {
+      "check": "playwright --version",
+      "name": "playwright"
+    },
+    {
+      "check": "skills --version",
+      "name": "skills"
+    },
+    {
+      "check": "wrangler --version",
+      "name": "wrangler"
+    },
+    {
+      "check": "chromium --version",
+      "name": "Chromium"
+    },
+    {
+      "check": "uv --version",
+      "name": "uv"
+    },
+    {
+      "check": "command -v browser-harness",
+      "name": "browser-harness"
+    },
+    {
+      "check": "command -v browser-use",
+      "name": "browser-use"
+    },
+    {
+      "check": "env -i PATH=/usr/local/bin:/usr/bin:/bin sh -c 'command -v uv \u0026\u0026 command -v browser-harness \u0026\u0026 command -v browser-use' \u003e/dev/null",
+      "name": "Tools on PATH"
+    },
+    {
+      "check": "test -f /root/.agents/skills/browser-harness/SKILL.md",
+      "name": "Browser skill"
+    },
+    {
+      "check": "but --version",
+      "name": "GitButler CLI"
+    },
+    {
+      "check": "test -f /root/.agents/skills/but/SKILL.md",
+      "name": "GitButler skill"
+    },
+    {
+      "check": "rtk --version",
+      "name": "rtk"
+    },
+    {
+      "check": "grep -q 'rtk hook' /root/.claude/settings.json",
+      "name": "rtk hooks"
+    },
+    {
+      "check": "! grep -qs 'rtk hook codex' /root/.codex/hooks.json",
+      "name": "No Codex hook to trust"
+    },
+    {
+      "check": "grep -A1 -xF '[projects.\"/root/workspace\"]' /root/.codex/config.toml | grep -qx 'trust_level = \"trusted\"' \u0026\u0026\n  jq -e '.skipDangerousModePermissionPrompt == true' /root/.claude/settings.json \u0026\u0026\n  jq -e '.hasCompletedOnboarding == true and .projects[\"/root/workspace\"].hasTrustDialogAccepted == true' /root/.claude.json",
+      "name": "Agent starts without a prompt"
+    },
+    {
+      "check": "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'",
+      "name": "sqlite-vec"
+    },
+    {
+      "check": "grep -qx 'OMLX_URL=http://host.lima.internal:8000/v1' /etc/environment",
+      "name": "OMLX on this Mac",
+      "optional": true
+    },
+    {
+      "check": "test -s /root/.ssh/id_ed25519_github.pub",
+      "name": "GitHub SSH key",
+      "optional": true
+    },
+    {
+      "check": "tsq --sandbox-support | grep -qx agent-token-v1",
+      "name": "TaskSquad daemon"
+    },
+    {
+      "check": "echo 'faabb9a22c79a81985869ef92cc8f07709f55fdf3a54ec8ce3343e90ea3b1142  /usr/local/bin/tsq-kr' | sha256sum -c -",
+      "name": "tsq-kr"
+    },
+    {
+      "check": "echo 'f39883243149a83783cd766f4a877e1548057846fa17b58996b5292b28bf0a63  /usr/local/bin/tsq-autoupdate' | sha256sum -c -",
+      "name": "tsq-autoupdate"
+    },
+    {
+      "check": "echo '6ad686498eb00b309e72053c6110eddc5b36609fd8903defeb079e1c367645f1  /usr/local/bin/sandbox-browser' | sha256sum -c -",
+      "name": "sandbox-browser"
+    },
+    {
+      "check": "echo '0ff5af79238349f60aede4671696f22c3d0bf753e41bfc8062747dac6c81a108  /usr/local/bin/memory' | sha256sum -c -",
+      "name": "memory"
+    },
+    {
+      "check": "echo '5427de4a4f2cb64fd4fd775bd8a0088f1da9b17e49d08abbc9f7c3d08bf29525  /etc/systemd/system/tsq.service' | sha256sum -c -",
+      "name": "tsq.service"
+    },
+    {
+      "check": "echo '00bfc7699ce2d49727a00903b802f585f0c3d9bf852be575a38c1cf39839aed0  /etc/systemd/system/tsq-autoupdate.service' | sha256sum -c -",
+      "name": "tsq-autoupdate.service"
+    },
+    {
+      "check": "echo 'f447dc4f6fb1fce537514e4929a6fd10d6c2cde804f18b3bdf633aa149692adb  /etc/systemd/system/tsq-autoupdate.timer' | sha256sum -c -",
+      "name": "tsq-autoupdate.timer"
+    },
+    {
+      "check": "echo 'dc00b8b07d2482f69cd7fd88640718371a097ba86f835e3cd1e8947dfd9d0e9f  /opt/AGENTS.md' | sha256sum -c -",
+      "name": "AGENTS.md"
+    },
+    {
+      "check": "f=/root/workspace/AGENTS.md\nif test -e /root/.tasksquad/provisioned; then f=/root/.codex/AGENTS.md; fi\n! grep -qsE '(clone of github.com/your-account/project)|hooks rewrite shell commands to' \"$f\"",
+      "name": "Agent guide"
+    },
+    {
+      "check": "grep -q '^id = \"' /root/.tasksquad/config.toml \u0026\u0026 test -s /root/.tasksquad/device-id \u0026\u0026\n  test -s /root/.tasksquad/sandbox-token \u0026\u0026 test \"$(stat -c %a /root/.tasksquad/sandbox-token)\" = 600",
+      "name": "Agent configuration"
+    },
+    {
+      "check": "if grep -qs '^command = \"codex' /root/.tasksquad/config.toml; then codex login status; else claude auth status; fi",
+      "name": "Provider login"
+    },
+    {
+      "check": "systemctl is-active -q tsq",
+      "name": "TaskSquad daemon running"
+    },
+    {
+      "check": "systemctl is-active -q tsq-keepalive.timer",
+      "name": "TaskSquad keepalive"
+    },
+    {
+      "check": "f=/root/.tasksquad/alive\n! test -e \"$f\" || test $(( $(date +%s) - $(stat -c %Y \"$f\") )) -lt 1200",
+      "name": "TaskSquad daemon polling"
+    },
+    {
+      "check": "curl --max-time 5 -fsS http://localhost:9222/json/version | jq -e .Browser",
+      "name": "Agent browser"
+    },
+    {
+      "check": "c=/root/.tasksquad/config.toml\nurl=$(sed -n 's/^url = \"\\(.*\\)\"$/\\1/p' \"$c\" | head -n 1)\nid=$(sed -n 's/^id = \"\\(.*\\)\"$/\\1/p' \"$c\" | head -n 1)\ntest -n \"$url\" \u0026\u0026 test -n \"$id\" \u0026\u0026\n  printf 'Authorization: Bearer %s\\n' \"$(cat /root/.tasksquad/sandbox-token)\" |\n  curl --max-time 15 -fsS -H @- -o /dev/null \"$url/daemon/user/commands?agent_id=$id\"",
+      "name": "TaskSquad connection"
+    }
+  ],
+  "host": [
+    {
+      "check": "test \"$(/usr/sbin/sysctl -n kern.hv_support)\" = 1",
+      "name": "Hardware virtualization"
+    },
+    {
+      "check": "/usr/bin/ssh -V",
+      "name": "SSH"
+    },
+    {
+      "check": "brew --version",
+      "name": "Homebrew",
+      "optional": true
+    },
+    {
+      "check": "limactl --version | awk '{split($NF,v,\".\"); exit !(v[1]+0\u003e2 || (v[1]+0==2 \u0026\u0026 v[2]+0\u003e=2))}'",
+      "name": "Lima 2.2+"
+    }
+  ]
+}

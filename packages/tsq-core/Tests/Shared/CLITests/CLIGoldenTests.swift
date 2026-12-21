@@ -213,6 +213,32 @@ final class CLIGoldenTests: PlatformTestCase {
         try await assertSame(["doctor", "--json"])
     }
 
+    func testSandboxVerify() async throws {
+        // Stands in for Lima, so no real VM is touched: every check passes in tsq-one but two, and tsq-cut stops early.
+        let lima = root.appendingPathComponent("bin/limactl")
+        try FileManager.default.createDirectory(at: lima.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"""
+        #!/bin/bash
+        case "$1" in
+          --version) echo "limactl version 2.2.0"; exit ;;
+          list) printf 'default Running\ntsq-one Running\ntsq-cut Running\ntsq-two Stopped\n'; exit ;;
+        esac
+        if [ "$3" = tsq-cut ]; then cat >/dev/null; echo "ok Ubuntu 24.04"; echo "connection lost" >&2; exit; fi
+        [ "$*" = "shell --workdir=/ tsq-one sudo -H bash -s -o pipefail" ] || exit 3
+        sed -n "s/.*then echo '\(ok [^']*\)'.*/\1/p" | sed -e 's/^ok rtk$/failed rtk/' -e 's/^ok GitHub SSH/failed GitHub SSH/'
+        """#.utf8).write(to: lima)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: lima.path)
+        environment["PATH"] = lima.deletingLastPathComponent().path + ":" + environment["PATH"]!
+        for args in [[], ["bogus"], ["verify", "-h"], ["verify", "--bogus"], ["verify", "a", "b"], ["verify", ""],
+                     ["verify"], ["verify", "--json"], ["verify", "tsq-one"], ["verify", "tsq-one", "--json"], ["verify", "--verbose", "tsq-one"],
+                     ["verify", "tsq-cut"], ["verify", "tsq-two"], ["verify", "default"]] {
+            try await assertSame(["sandbox"] + args)
+        }
+        let result = await swift(["sandbox", "verify", "tsq-one"])
+        XCTAssertEqual(result.0, 1)
+        XCTAssertTrue(result.1.contains("\n  ✗ rtk\nOptional, not set up: GitHub SSH key\n"), result.1 + result.2)
+    }
+
     func testDaemonEntryPointFlagsAndConfigErrors() async throws {
         try await assertSame(["-version"])
         try await assertSame(["--version"])

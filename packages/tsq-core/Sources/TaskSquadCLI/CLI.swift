@@ -119,12 +119,12 @@ public enum TSQCommandLine {
     /// Subcommands the Go `tsq` handles (everything else starts the daemon/app).
     public static let commands: Set<String> = [
         "projects", "agents", "tasks", "portals", "resources", "doctor", "init", "login", "logout", "sessions", "attach",
-        "logs", "pane", "screenshot", "send", "report", "send-image", "skill", "memory", "kb", "tags", "note", "notes", "update",
+        "logs", "pane", "screenshot", "send", "report", "send-image", "skill", "memory", "kb", "tags", "note", "notes", "update", "sandbox",
     ]
     /// Implemented so far; the rest are still handled by the app's legacy paths.
     static let implemented: Set<String> = ["sessions", "attach", "logs", "pane", "screenshot", "send", "report", "send-image", "skill",
                                            "memory", "kb", "tags", "note", "notes", "update", "login", "logout", "init",
-                                           "projects", "agents", "tasks", "portals", "resources", "doctor"]
+                                           "projects", "agents", "tasks", "portals", "resources", "doctor", "sandbox"]
 
     public static func handles(_ arguments: [String]) -> Bool {
         guard let first = arguments.first else { return false }
@@ -154,6 +154,7 @@ public enum TSQCommandLine {
         case "note", "notes": return await AgentCommands.note(rest, context)
         case "kb": return await KnowledgeCommands.kb(rest, context)
         case "update": return await UpdateCommand.run(rest, context)
+        case "sandbox": return await SandboxCommand.run(rest, context)
         case "tags": return await KnowledgeCommands.tags(rest, context)
         default:
             context.printError("tsq: \(command) is not implemented in this build")

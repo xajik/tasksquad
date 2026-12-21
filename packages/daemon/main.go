@@ -19,6 +19,7 @@ import (
 	logscmd "github.com/tasksquad/daemon/cmd/logs"
 	memorycmd "github.com/tasksquad/daemon/cmd/memory"
 	notecmd "github.com/tasksquad/daemon/cmd/note"
+	sandboxcmd "github.com/tasksquad/daemon/cmd/sandbox"
 	screenshotcmd "github.com/tasksquad/daemon/cmd/screenshot"
 	tagscmd "github.com/tasksquad/daemon/cmd/tags"
 	tmuxcmd "github.com/tasksquad/daemon/cmd/tmux"
@@ -44,6 +45,8 @@ func main() {
 		switch os.Args[1] {
 		case "projects", "agents", "tasks", "portals", "resources", "doctor":
 			os.Exit(customercli.Run(os.Args[1:], version, os.Stdout, os.Stderr))
+		case "sandbox":
+			os.Exit(sandboxcmd.Run(os.Args[2:], os.Stdout, os.Stderr))
 		case "--sandbox-support":
 			fmt.Println("agent-token-v1")
 			// The daemon installs its own updates (update.auto) and rolls back

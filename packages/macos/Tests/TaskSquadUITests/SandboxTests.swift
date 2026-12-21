@@ -79,7 +79,7 @@ private actor SandboxFixture {
         XCTAssertTrue(yaml.contains("forwardAgent: false"))
         XCTAssertTrue(yaml.contains("ignore: true"))
         XCTAssertFalse(yaml.contains("~"))
-        let commands = SandboxDependency.guest.flatMap { [$0.check, $0.install].compactMap { $0 } }
+        let commands = (SandboxDependency.guest + SandboxDependency.runtime).flatMap { [$0.check, $0.install].compactMap { $0 } }
         var shared = box
         shared.mount = "/Volumes/Work/app"
         for script in commands + [box.setup, shared.setup, try box.configure(token: "tsq_box_test")] {
@@ -143,30 +143,61 @@ extension SandboxTests {
         await manager.checkHealth(box)
         XCTAssertEqual(manager.problems[box.id], ["No Codex hook to trust", "Agent guide"])
         let script = await scripts.last
-        XCTAssertTrue(script.contains("then echo 'Agent starts without a prompt'; fi"))
-        XCTAssertTrue(script.contains("(\ncodex login status\n)"), "a signed-out provider stalls every task")
-        XCTAssertTrue(script.contains("(\nsystemctl is-active -q tsq\n) >/dev/null 2>&1; then echo 'TaskSquad daemon running'; fi"))
+        XCTAssertTrue(script.contains("echo 'failed Agent starts without a prompt'; fi"))
+        XCTAssertTrue(script.contains("then codex login status; else claude auth status; fi"), "a signed-out provider stalls every task")
+        XCTAssertTrue(script.contains("(\nsystemctl is-active -q tsq\n) </dev/null >/dev/null 2>&1; then echo 'ok TaskSquad daemon running'"))
+        XCTAssertFalse(script.contains("TaskSquad connection"), "the background loop doesn't call the server")
         XCTAssertEqual(manager.status(box).title, "Needs repair")
         let calls = await scripts.count
         XCTAssertEqual(calls, 1, "one pass, not one VM call per check")
-        XCTAssertTrue(script.contains("then echo 'Tools on PATH'; fi"))
+        XCTAssertTrue(script.contains("then echo 'ok Tools on PATH'"))
         XCTAssertFalse(script.contains("echo 'GitHub SSH key'"), "an extra the user didn't choose is not a problem")
         await scripts.heal()
         await manager.checkHealth(box)
         XCTAssertEqual(manager.problems[box.id], [])
         XCTAssertNotEqual(manager.status(box).title, "Needs repair")
     }
+
+    func testVerifyReportsEveryCheckAndRepairClearsIt() async throws {
+        let api = CustomerAPI(baseURL: URL(string: "https://fixture.invalid")!) { _ in "fixture" }
+        let scripts = SandboxScripts()
+        let manager = SandboxManager(client: api, team: "team", defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                     runner: SandboxRunner { await scripts.run($0) })
+        var box = fixture(SandboxFixture()).1
+        box.configured = true
+        box.extras = ["GitHub SSH key"]
+        manager.states[box.id] = "Running"
+        await scripts.fail(["Agent guide", "TaskSquad connection", "GitHub SSH key", "OMLX on this Mac"])
+        try await manager.verify(box)
+        let report = try XCTUnwrap(manager.reports[box.id])
+        XCTAssertEqual(report.checks.count, SandboxDependency.guest.count + SandboxDependency.runtime.count)
+        XCTAssertEqual(report.names(.failed), ["GitHub SSH key", "Agent guide", "TaskSquad connection"])
+        XCTAssertEqual(report.names(.skipped), ["OMLX on this Mac"])
+        XCTAssertEqual(manager.problems[box.id], ["GitHub SSH key", "Agent guide"], "the same list the background check keeps")
+        // A run that stops early is an error, never a healthy sandbox.
+        await scripts.stop()
+        do { try await manager.verify(box); XCTFail("accepted a cut-off run") } catch {}
+        XCTAssertNil(manager.reports[box.id])
+        manager.reports[box.id] = report
+        do { try await manager.setUp(box) } catch {}
+        XCTAssertNil(manager.reports[box.id], "Repair makes the last result stale")
+    }
 }
 
 private actor SandboxScripts {
-    var broken = true
+    var broken: Set = ["No Codex hook to trust", "Agent guide"]
+    var stopped = false
     var count = 0
     var last = ""
-    func heal() { broken = false }
+    func heal() { broken = [] }
+    func fail(_ names: Set<String>) { broken = names }
+    func stop() { stopped = true }
     func run(_ spec: ProcessSpecification) -> (Int32, String) {
         count += 1
         last = spec.input.map { String(decoding: $0, as: UTF8.self) } ?? ""
-        return (0, broken ? "No Codex hook to trust\nAgent guide\n" : "")
+        let names = last.split(separator: "\n").compactMap { $0.split(separator: "echo 'ok ").last?.split(separator: "'").first }
+            .map(String.init)
+        return (0, names.prefix(stopped ? 3 : .max).map { (broken.contains($0) ? "failed " : "ok ") + $0 }.joined(separator: "\n"))
     }
 }
 
@@ -464,6 +495,15 @@ extension SandboxTests {
         manager.states[box.id] = "Running"
         manager.agents = [.init(id: box.id, name: box.name, lastSeen: Date(), device: box.device.uuidString, heartbeat: Date())]
         try render(manager, "sandbox-running")
+        let checks = SandboxDependency.guest + SandboxDependency.runtime
+        let results = { (failed: Set<String>) in
+            SandboxReport(checks: checks.map { .init(id: $0.id, status: $0.optional ? .skipped : failed.contains($0.id) ? .failed : .ok) })
+        }
+        manager.reports[box.id] = results([])
+        try render(manager, "sandbox-verified")
+        manager.reports[box.id] = results(["rtk", "TaskSquad connection"])
+        manager.problems[box.id] = ["rtk"]
+        try render(manager, "sandbox-verify-failed")
     }
 
     private func render(_ manager: SandboxManager, _ name: String) throws {

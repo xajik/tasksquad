@@ -1,28 +1,33 @@
 import Foundation
 
-/// The check and the command shown for approval are the same ones executed by setup.
-struct SandboxDependency: Identifiable, Sendable {
-    let id: String
-    let check: String
-    var install: String?
-    var optional: Bool
-    var existing: String?
-    enum State: String {
+/// The check and the command shown for approval are the same ones executed by setup, Repair and `tsq sandbox verify`.
+/// Go's `tsq` runs the same checks from packages/daemon/cmd/sandbox/checks.json; SandboxVerifierTests keeps them equal.
+public struct SandboxDependency: Identifiable, Sendable {
+    public let id: String
+    public let check: String
+    public var install: String?
+    public var optional: Bool
+    public var existing: String?
+    /// Asks the TaskSquad server, so it runs when someone verifies and not in the app's background loop.
+    public var online = false
+    public enum State: String, Sendable {
         case pending, checking, missing, incompatible, installing, verified, failed, skipped
     }
-    var state: State = .pending
+    public var state: State = .pending
 
-    init(_ name: String, _ check: String, _ install: String? = nil, optional: Bool = false, existing: String? = nil) {
+    public init(_ name: String, _ check: String, _ install: String? = nil, optional: Bool = false, existing: String? = nil,
+                online: Bool = false) {
         id = name
         self.check = check
         self.install = install
         self.optional = optional
         self.existing = existing
+        self.online = online
     }
 
-    var needsInstall: Bool { state == .missing || state == .incompatible }
+    public var needsInstall: Bool { state == .missing || state == .incompatible }
 
-    static let host: [Self] = [
+    public static let host: [Self] = [
         .init("Hardware virtualization", "test \"$(/usr/sbin/sysctl -n kern.hv_support)\" = 1"),
         .init("SSH", "/usr/bin/ssh -V"),
         .init("Homebrew", "brew --version", optional: true),
@@ -31,8 +36,8 @@ struct SandboxDependency: Identifiable, Sendable {
             """, "brew install lima", existing: "command -v limactl")
     ]
 
-    static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/4d54acd95b7ccd07332906af27775a2d25bd62ba"
-    static let guest: [Self] = {
+    public static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/4d54acd95b7ccd07332906af27775a2d25bd62ba"
+    public static let guest: [Self] = {
         var items: [Self] = [
             .init("Ubuntu 24.04", ". /etc/os-release && test \"$ID:$VERSION_ID\" = ubuntu:24.04"),
             .init("systemd", "test -d /run/systemd/system"),
@@ -159,6 +164,44 @@ struct SandboxDependency: Identifiable, Sendable {
         }
         return items
     }()
+
+    public static let staleGuide = "grep -qsE '(clone of github.com/your-account/project)|hooks rewrite shell commands to'"
+
+    /// What a connected sandbox needs beyond its installed tools, so a task can start at all. Each reads what it
+    /// needs from the VM, so it gives the same answer from inside it, from the Mac's terminal and in the app.
+    public static let runtime: [Self] = [
+        // A folder the user chose keeps its own AGENTS.md; setup marks that VM and puts the guide in Codex's home.
+        .init("Agent guide", """
+            f=/root/workspace/AGENTS.md
+            if test -e /root/.tasksquad/provisioned; then f=/root/.codex/AGENTS.md; fi
+            ! \(staleGuide) "$f"
+            """),
+        .init("Agent configuration", """
+            grep -q '^id = "' /root/.tasksquad/config.toml && test -s /root/.tasksquad/device-id &&
+              test -s /root/.tasksquad/sandbox-token && test "$(stat -c %a /root/.tasksquad/sandbox-token)" = 600
+            """),
+        .init("Provider login", """
+            if grep -qs '^command = "codex' /root/.tasksquad/config.toml; then codex login status; else claude auth status; fi
+            """),
+        .init("TaskSquad daemon running", "systemctl is-active -q tsq"),
+        .init("TaskSquad keepalive", "systemctl is-active -q tsq-keepalive.timer"),
+        // The keepalive's own limit; a tsq too old to write the file isn't a problem.
+        .init("TaskSquad daemon polling", """
+            f=/root/.tasksquad/alive
+            ! test -e "$f" || test $(( $(date +%s) - $(stat -c %Y "$f") )) -lt 1200
+            """),
+        .init("Agent browser", "curl --max-time 5 -fsS http://localhost:9222/json/version | jq -e .Browser"),
+        // A read-only request that the server refuses once the sandbox's credential is revoked or replaced.
+        // The credential goes to curl on stdin, never in its arguments.
+        .init("TaskSquad connection", """
+            c=/root/.tasksquad/config.toml
+            url=$(sed -n 's/^url = "\\(.*\\)"$/\\1/p' "$c" | head -n 1)
+            id=$(sed -n 's/^id = "\\(.*\\)"$/\\1/p' "$c" | head -n 1)
+            test -n "$url" && test -n "$id" &&
+              printf 'Authorization: Bearer %s\\n' "$(cat /root/.tasksquad/sandbox-token)" |
+              curl --max-time 15 -fsS -H @- -o /dev/null "$url/daemon/user/commands?agent_id=$id"
+            """, online: true)
+    ]
 
     private static let daemonInstall = """
     case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; x86_64) arch=x86_64 ;; *) exit 1 ;; esac

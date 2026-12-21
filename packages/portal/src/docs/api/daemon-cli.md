@@ -60,6 +60,17 @@ Install the newest release. `--check` only reports whether there is one.
 
 The daemon also checks every 6 hours. On macOS, TaskSquad shows new versions in its window or menu bar, where one click updates and reopens it. An update waits until running tasks finish.
 
+## Sandboxes
+
+### `tsq sandbox verify [<vm>] [--json] [--verbose]`
+Check that a sandbox created by the TaskSquad Mac app has everything it needs. Nothing is changed.
+
+- **Inside a sandbox**: `tsq sandbox verify` checks its tools, provider sign-in, services and connection to TaskSquad.
+- **On the Mac**: `tsq sandbox verify` checks that the Mac can run sandboxes and lists them. `tsq sandbox verify <vm>` checks one that is running.
+- **Output**: The checks that failed. `--verbose` lists every check, and `--json` prints them for scripts.
+- **Exit status**: `0` when every check passes, `1` when one fails or the checks can't run, `2` for wrong arguments. Optional tools that aren't set up don't count as failures.
+- **To fix a sandbox**: Open **This Mac > Sandboxes** in the Mac app and choose **Repair**. The **Verify** button there runs the same checks.
+
 ## Supervisor & Automation
 
 ### `tsq pane <session> [--lines N]`

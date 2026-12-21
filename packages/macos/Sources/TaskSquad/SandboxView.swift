@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TaskSquadCore
 import TaskSquadDesign
 import TaskSquadPortalUI
 
@@ -328,13 +329,15 @@ private struct SandboxDetail: View {
                     Button("Repair") { setUp() }.disabled(manager.busy)
                 }
             }
-            if active { progress } else if box.configured { controls } else {
+            if active { progress } else if box.configured { controls; verification } else {
                 Section { Text("Setup didn't finish. Resume it to continue from where it stopped.") }
             }
             Section("Configuration") {
                 LabeledContent("Runs with", value: providerName)
                 LabeledContent("Shared folder") { SandboxPath(path: box.workspace.path) }
                 LabeledContent("In the sandbox", value: "/root/workspace")
+                LabeledContent("VM name") { Text(box.vm).textSelection(.enabled) }
+                    .help("In Terminal: tsq sandbox verify \(box.vm)")
                 LabeledContent("Virtual machine", value: "Ubuntu 24.04 · \(box.cpus ?? 4) CPUs · \(box.memory ?? 8) GB memory · \(box.disk ?? 50) GB disk")
                 Toggle("Use this Mac's SSH keys", isOn: Binding(get: { box.sshKeys == true }, set: { share in
                     manager.perform { try await manager.shareKeys(box, share) }
@@ -435,6 +438,47 @@ private struct SandboxDetail: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(done ? "Done" : now ? "In progress" : "Not started")
+    }
+
+    private var verification: some View {
+        Section {
+            HStack {
+                if let report = manager.reports[box.id] {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(report.ok ? "All \(report.total) checks passed" : "\(report.names(.failed).count) of \(report.total) checks failed")
+                            Text("Verified \(report.date.formatted(date: .abbreviated, time: .shortened))").font(.callout).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: report.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(report.ok ? .green : .orange)
+                    }
+                } else {
+                    Text(running ? "Not verified yet" : "Start the sandbox to verify it.").foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(manager.reports[box.id] == nil ? "Verify" : "Verify Again") { manager.perform { try await manager.verify(box) } }
+                    .disabled(manager.busy || !running).accessibilityIdentifier("sandbox-verify")
+            }
+            if let report = manager.reports[box.id] {
+                ForEach(report.checks.filter { $0.status == .failed }) { row($0) }
+                if !report.ok { Text("Repair reinstalls what's missing and reconnects the agent.").font(.callout).foregroundStyle(.secondary) }
+                DisclosureGroup("All checks") { ForEach(report.checks) { row($0) } }
+            }
+        } header: { Text("Verification") } footer: {
+            Text("Checks every tool, sign-in and service in the sandbox, and its connection to TaskSquad. Nothing is changed.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ check: SandboxReport.Check) -> some View {
+        LabeledContent(check.id) {
+            switch check.status {
+            case .ok: Text("Passed").foregroundStyle(.green)
+            case .failed: Text("Failed").foregroundStyle(.red)
+            case .skipped: Text("Optional, not set up").foregroundStyle(.secondary)
+            }
+        }
     }
 
     private var controls: some View {

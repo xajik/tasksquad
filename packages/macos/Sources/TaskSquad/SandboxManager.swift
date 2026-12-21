@@ -41,6 +41,8 @@ import TaskSquadPortal
     var states = [String: String]()
     /// What each running sandbox fails, by name: empty when healthy, absent until checked.
     var problems = [String: [String]]()
+    /// The last verification the user asked for, by sandbox.
+    var reports = [String: SandboxReport]()
     var boxes: [SandboxMachine] {
         didSet { defaults.set(try? JSONEncoder().encode(boxes), forKey: Self.storage) }
     }
@@ -183,6 +185,7 @@ import TaskSquadPortal
 
     /// Safe to repeat: each stage checks what is already there, so this also resumes and repairs.
     func setUp(_ box: SandboxMachine) async throws {
+        reports[box.id] = nil
         try await scan(box, guest: false)
         try await checkLima()
         guard lima == .ready else { throw ConfigurationError("Sandboxes need Lima 2.2 or later. Install it, then resume setup.") }
@@ -366,6 +369,7 @@ import TaskSquadPortal
         unshared.sshKeys = false
         try await runner.linkAgent(unshared)
         boxes.removeAll { $0.device == box.device }
+        reports[box.id] = nil
         page = .new
         try await refresh()
     }
@@ -376,11 +380,26 @@ import TaskSquadPortal
     func checkHealth(_ box: SandboxMachine) async {
         guard box.configured, states[box.id] == "Running" else { problems[box.id] = nil; return }
         let extras = Set(box.extras ?? [])
-        let checks = SandboxDependency.guest.filter { !$0.optional || extras.contains($0.id) }.map { ($0.id, $0.check) }
-            + [("Agent guide", box.guideCheck)] + box.runtimeChecks
-        let script = checks.map { "if ! (\n\($0.1)\n) >/dev/null 2>&1; then echo '\($0.0)'; fi" }.joined(separator: "\n")
-        guard let (code, output) = try? await runner.shell(box, script), code == 0 else { return }
-        problems[box.id] = output.split(separator: "\n").map(String.init)
+        let checks = (SandboxDependency.guest + SandboxDependency.runtime).filter { !$0.online && (!$0.optional || extras.contains($0.id)) }
+        guard let report = try? await runChecks(checks, in: box) else { return }
+        problems[box.id] = report.names(.failed)
+    }
+
+    /// The same checks as `tsq sandbox verify <vm>`: everything above, and that the server accepts this sandbox.
+    func verify(_ box: SandboxMachine) async throws {
+        message = "Verifying \(box.name)…"
+        reports[box.id] = nil
+        guard let report = try await runChecks(SandboxDependency.guest + SandboxDependency.runtime, in: box) else {
+            throw ConfigurationError("The checks didn't finish. Make sure the sandbox is running, then verify again.")
+        }
+        reports[box.id] = report
+        let online = Set(SandboxDependency.runtime.filter(\.online).map(\.id))
+        problems[box.id] = report.names(.failed).filter { !online.contains($0) }
+    }
+
+    private func runChecks(_ checks: [SandboxDependency], in box: SandboxMachine) async throws -> SandboxReport? {
+        let (code, output) = try await runner.shell(box, SandboxVerifier.script(checks))
+        return code == 0 ? SandboxVerifier.report(output, for: checks, extras: Set(box.extras ?? [])) : nil
     }
 
     /// The browser viewer's password stays in the VM and is read only when asked for.

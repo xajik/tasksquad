@@ -102,6 +102,7 @@ Output text and exit codes must match Go byte-for-byte: agents and skills parse 
 | `sessions`, `attach`, `pane`, `send` | done (`CLIGoldenTests`: byte-identical stdout/stderr/exit vs the Go binary) |
 | `logs` | done (golden) |
 | `update` | done (`UpdateCommandTests`); updates the native app, not the Go binary |
+| `sandbox verify` | done (golden with a stand-in `limactl`; `SandboxVerifierTests` keeps Go's embedded checks equal to the app's list). Running inside a VM can't be golden-tested on a Mac |
 | `screenshot` | done (golden for output and errors; PNG pixels differ by rasterizer) |
 | `report`, `skill`, `send-image` | done (golden, incl. Go flag errors and `-h`; identical request bodies). Connection-refused error text differs from Go's net/http wording |
 | `memory`, `kb`, `tags` | done: offline paths golden (`testMemoryKBAndTagsOffline`: local push/search, kb search, usage and config errors); cloud paths in `CLINetworkTests` (Go reads the real Keychain, so they can't run against the Go binary) |

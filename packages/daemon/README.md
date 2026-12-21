@@ -178,6 +178,15 @@ tsq update           # download, verify and install it
 
 The daemon looks for a new release every 6 hours and logs it. In the macOS app the menu bar icon shows `⬆`, and its menu and the Control Panel offer **Update**. The app, and with `update.auto = true` also the plain `tsq` (Linux servers, sandboxes), installs only once no task or Portal is open, then restarts itself. A plain `tsq` keeps the version it replaced as `tsq.previous` until its first heartbeat reaches the server; if the new version starts 3 times without getting there, it puts the previous one back and skips that release. Sandboxes set `update.auto = true`. See [RELEASING.md](RELEASING.md#self-update) for how it works.
 
+### Checking a sandbox
+
+```bash
+tsq sandbox verify        # inside a sandbox: check it; on a Mac: check the Mac and list its sandboxes
+tsq sandbox verify <vm>   # on the Mac: check one running sandbox
+```
+
+It only reads, shows the checks that failed (`--verbose` for all, `--json` for scripts) and exits 1 if there are any. The checks are in `cmd/sandbox/checks.json`, written from the list the macOS app sets sandboxes up with; see [Sandboxed agents](../macos/README.md#sandboxed-agents).
+
 ---
 
 ## Providers

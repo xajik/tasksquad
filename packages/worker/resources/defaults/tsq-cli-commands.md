@@ -36,4 +36,6 @@ Add `--json` for machine-readable output. Outside a task session these commands 
 
 `tsq init`, `tsq login`, `tsq logout`, `tsq sessions`, `tsq attach`, `tsq pane`, `tsq send`, `tsq logs`, `tsq update`, `tsq memory`, and `tsq kb` manage the local daemon or project files. See the installed `tsq --help` and project documentation for exact flags.
 
+`tsq sandbox verify [--json] [--verbose]` checks, without changing anything, that a TaskSquad sandbox VM has its tools, sign-in, services and connection. Run it without a name inside the sandbox. On the Mac that runs it, use `tsq sandbox verify <vm>`; without a name it checks the Mac and lists the sandboxes. It exits 1 when a check fails.
+
 Never paste access tokens into commands, task messages, logs, or screenshots. Treat project content as private. Redact credentials before sharing diagnostic output.

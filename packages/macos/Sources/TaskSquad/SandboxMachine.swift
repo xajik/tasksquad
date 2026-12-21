@@ -127,18 +127,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
 
     var loginCheck: String { provider == "codex" ? "codex login status" : "claude auth status" }
 
-    /// What a running, connected sandbox needs beyond its installed tools, so a task can start at all.
-    var runtimeChecks: [(String, String)] {
-        [("\(provider == "codex" ? "Codex" : "Claude") login", loginCheck),
-         ("TaskSquad daemon running", "systemctl is-active -q tsq"),
-         ("TaskSquad keepalive", "systemctl is-active -q tsq-keepalive.timer")]
-    }
     var login: [String] { provider == "codex" ? ["codex", "login", "--device-auth"] : ["claude", "auth", "login"] }
-
-    static let staleGuide = "grep -qsE '(clone of github.com/your-account/project)|hooks rewrite shell commands to'"
-
-    /// Passes while the machine guide has none of the sentences Repair rewrites.
-    var guideCheck: String { "! \(Self.staleGuide) \(mount == nil ? "/root/workspace/AGENTS.md" : "/root/.codex/AGENTS.md")" }
 
     /// Writes the machine guide. A managed folder gets it as workspace files; a chosen folder is
     /// the user's own project, so its guide stays inside the VM.
@@ -155,7 +144,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
             "s|Output-compressing proxy; hooks rewrite shell commands to `rtk <cmd>` automatically.|" +
             "Output-compressing proxy. In Claude Code a hook rewrites shell commands to `rtk <cmd>` automatically; " +
             "in Codex there is no hook, so prefix long-output commands (`rtk git log`, `rtk ls`) yourself.|g"
-        let isStale = Self.staleGuide
+        let isStale = SandboxDependency.staleGuide
         guard mount == nil else {
             return """
             for f in /root/.codex/AGENTS.md /root/.claude/CLAUDE.md; do
@@ -395,9 +384,8 @@ struct SandboxRunner: Sendable {
 
     func shell(_ box: SandboxMachine, _ script: String) async throws -> (Int32, String) {
         // Guest scripts, including the one-time credential, travel over stdin only.
-        let prefix = "export HOME=/root PATH=/root/.local/bin:$PATH DEBIAN_FRONTEND=noninteractive PLAYWRIGHT_BROWSERS_PATH=/opt/pw\n"
         return try await run(["limactl", "shell", "--workdir=/", box.vm, "sudo", "-H", "bash", "-se", "-o", "pipefail"],
-                             input: prefix + script + "\n")
+                             input: SandboxVerifier.guestEnvironment + script + "\n")
     }
 
     func lima(_ args: [String], input: String? = nil) async throws {
