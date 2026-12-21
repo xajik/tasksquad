@@ -101,6 +101,11 @@ extension SandboxTests {
         // rtk writes hooks into settings.json first, so the flag must be merged, not skipped.
         XCTAssertTrue(box.setup.contains("jq '.skipDangerousModePermissionPrompt = true'"))
         XCTAssertFalse(box.setup.contains("test -e /root/.claude/settings.json ||"))
+        // A Codex hook waits for a person to trust it, so unattended Codex tasks must not get one.
+        let hooks = SandboxDependency.guest.first { $0.id == "rtk hooks" }
+        XCTAssertFalse(hooks?.install?.contains("--codex") ?? true)
+        XCTAssertFalse(hooks?.check.contains(".codex") ?? true)
+        XCTAssertTrue(box.setup.contains("rtk init -g --codex --uninstall"))
     }
 }
 

@@ -87,11 +87,11 @@ struct SandboxDependency: Identifiable, Sendable {
                 curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
                 ln -sf /root/.local/bin/rtk /usr/local/bin/rtk
                 """),
-            // Hooks that compress command output for both providers. Codex may ask once to trust them.
-            .init("rtk hooks", "grep -q 'rtk hook' /root/.claude/settings.json && grep -q 'rtk hook' /root/.codex/hooks.json", """
-                install -d -m 700 /root/.claude /root/.codex
+            // Claude Code only. Codex asks a person to trust every new hook before its first prompt, which
+            // stalls an unattended task, and bypassing that trust would also run hooks a task writes itself.
+            .init("rtk hooks", "grep -q 'rtk hook' /root/.claude/settings.json", """
+                install -d -m 700 /root/.claude
                 rtk init -g --agent claude --auto-patch
-                rtk init -g --codex
                 """),
             .init("sqlite-vec", "/opt/agent-memory/venv/bin/python -c 'import sqlite_vec'", """
                 python3 -m venv /opt/agent-memory/venv

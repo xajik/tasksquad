@@ -167,6 +167,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     jq '.skipDangerousModePermissionPrompt = true' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
     grep -qF '[projects."/root/workspace"]' /root/.codex/config.toml 2>/dev/null ||
       printf '\\n[projects."/root/workspace"]\\ntrust_level = "trusted"\\n' >> /root/.codex/config.toml
+    # An earlier setup gave Codex an rtk hook, which blocks every task until a person trusts it.
+    if grep -qs 'rtk hook codex' /root/.codex/hooks.json; then rtk init -g --codex --uninstall; fi
     getent group agentmem || groupadd agentmem
     install -d -m 2775 -g agentmem /var/lib/agent-memory
     memory info
