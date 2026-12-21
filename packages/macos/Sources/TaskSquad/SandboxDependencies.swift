@@ -31,7 +31,7 @@ struct SandboxDependency: Identifiable, Sendable {
             """, "brew install lima", existing: "command -v limactl")
     ]
 
-    static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/ddf8d5169e91f5ce019a40a838dde60abeff5177"
+    static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/4d54acd95b7ccd07332906af27775a2d25bd62ba"
     static let guest: [Self] = {
         var items: [Self] = [
             .init("Ubuntu 24.04", ". /etc/os-release && test \"$ID:$VERSION_ID\" = ubuntu:24.04"),
@@ -118,7 +118,7 @@ struct SandboxDependency: Identifiable, Sendable {
             ("systemd/tsq.service", "5427de4a4f2cb64fd4fd775bd8a0088f1da9b17e49d08abbc9f7c3d08bf29525"),
             ("systemd/tsq-autoupdate.service", "00bfc7699ce2d49727a00903b802f585f0c3d9bf852be575a38c1cf39839aed0"),
             ("systemd/tsq-autoupdate.timer", "f447dc4f6fb1fce537514e4929a6fd10d6c2cde804f18b3bdf633aa149692adb"),
-            ("templates/AGENTS.md", "f0901bb41ed5ce1803652d86a7b1691347d247bc43f407242d3c894339f8f529")
+            ("templates/AGENTS.md", "dc00b8b07d2482f69cd7fd88640718371a097ba86f835e3cd1e8947dfd9d0e9f")
         ] {
             let name = String(path.split(separator: "/").last!)
             let script = path.hasPrefix("scripts/")

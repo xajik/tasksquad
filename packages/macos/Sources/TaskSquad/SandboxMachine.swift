@@ -137,8 +137,18 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         // A managed folder starts empty: tasks clone what they need, so there is no fixed project repo.
         let managedRepo = "s|`/root/workspace/<repo>` (clone of github.com/<owner>/<repo>)|the repository the task names, cloned under `/root/workspace`|g;" +
             "s|`<repo>/AGENTS.md` first|its `AGENTS.md` first, if it has one|g"
+        // Guides written by earlier versions: rewrite only their stale sentences, keeping any edits.
+        let stale = "s|`/root/workspace/project` (clone of github.com/your-account/project)|the repository the task names, cloned under `/root/workspace`|g;" +
+            "s|`project/AGENTS.md` first|its `AGENTS.md` first, if it has one|g;" +
+            "s|Output-compressing proxy; hooks rewrite shell commands to `rtk <cmd>` automatically.|" +
+            "Output-compressing proxy. In Claude Code a hook rewrites shell commands to `rtk <cmd>` automatically; " +
+            "in Codex there is no hook, so prefix long-output commands (`rtk git log`, `rtk ls`) yourself.|g"
+        let isStale = "grep -qsE '(clone of github.com/your-account/project)|hooks rewrite shell commands to'"
         guard mount == nil else {
             return """
+            for f in /root/.codex/AGENTS.md /root/.claude/CLAUDE.md; do
+              if test -f "$f" && ! test -L "$f" && \(isStale) "$f"; then sed -i -e '\(stale)' "$f"; fi
+            done
             if ! test -e /root/.tasksquad/provisioned; then
               sed -e 's| (clone of github.com/<owner>/<repo>)||g;s|/root/workspace/<repo>|/root/workspace|g;s|<repo>/AGENTS.md|/root/workspace/AGENTS.md|g' \\
                   -e '\(fill)' /opt/AGENTS.md > /root/.codex/AGENTS.md
@@ -152,6 +162,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         cd /root/workspace
         if ! test -e AGENTS.md && ! test -L AGENTS.md; then
           sed -e '\(managedRepo)' -e '\(fill)' /opt/AGENTS.md > AGENTS.md
+        elif test -f AGENTS.md && ! test -L AGENTS.md && \(isStale) AGENTS.md; then
+          sed -i -e '\(stale)' AGENTS.md
         fi
         test -e CLAUDE.md || test -L CLAUDE.md || ln -s AGENTS.md CLAUDE.md
         if ! test -e SANDBOX.md && ! test -L SANDBOX.md; then

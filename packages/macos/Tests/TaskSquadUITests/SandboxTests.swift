@@ -108,6 +108,10 @@ extension SandboxTests {
         XCTAssertTrue(box.setup.contains("rtk init -g --codex --uninstall"))
         XCTAssertTrue(box.setup.contains("ln -sf \"/root/.local/bin/$tool\" \"/usr/local/bin/$tool\""))
         XCTAssertTrue(box.setup.contains("the repository the task names"))
+        // Guides from earlier versions lose only their stale sentences.
+        XCTAssertTrue(box.setup.contains("sed -i -e 's|`/root/workspace/project` (clone of github.com/your-account/project)|"))
+        XCTAssertTrue(box.setup.contains("in Codex there is no hook"))
+        XCTAssertTrue(SandboxDependency.source.hasSuffix("/4d54acd95b7ccd07332906af27775a2d25bd62ba"))
     }
 }
 

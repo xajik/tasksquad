@@ -82,6 +82,6 @@ Turn on **Use this Mac's SSH keys** during setup, or later on the sandbox's page
 
 ### Release and verification
 
-Apply Worker migration `0066_agent_sandboxes.sql`, deploy the Worker, then publish the Go Linux release before distributing the Mac app. Setup checks the release checksum and requires `tsq --sandbox-support` to return `agent-token-v1`. The Mac app uses Lima directly. The setup scripts and systemd units come from the [pinned setup repository](https://github.com/xajik/tsq-sandbox-setup/tree/ddf8d5169e91f5ce019a40a838dde60abeff5177) and are verified by SHA-256.
+Apply Worker migration `0066_agent_sandboxes.sql`, deploy the Worker, then publish the Go Linux release before distributing the Mac app. Setup checks the release checksum and requires `tsq --sandbox-support` to return `agent-token-v1`. The Mac app uses Lima directly. The setup scripts and systemd units come from the [pinned setup repository](https://github.com/xajik/tsq-sandbox-setup/tree/4d54acd95b7ccd07332906af27775a2d25bd62ba) and are verified by SHA-256.
 
 Run `swift test --filter SandboxTests` for local checks. For release testing, create two disposable agents, verify their workspaces and browser ports are distinct, confirm neither VM mounts the Mac home directory, share SSH keys with one and confirm `ssh -T git@github.com` works only there, complete a task and a terminal connection on each, stop one, log out and back in, and confirm only the running VM resumes. Delete both VMs and verify credential revocation and workspace preservation.
