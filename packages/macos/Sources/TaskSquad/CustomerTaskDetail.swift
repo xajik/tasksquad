@@ -145,12 +145,27 @@ struct CustomerTaskDetail: View {
                 Button("Cancel Reply…") { deleteMessage(pendingReply) }
             }
             .padding(12).tsqGlass()
-        } else if !supervisorOnly, record.acceptsReply {
+        } else if supervisorOnly {
+            threadBar
+        } else if record.acceptsReply {
             permissionBar
             composer
-        } else if !supervisorOnly, graphContext == nil {
+        } else if graphContext == nil {
             closedBar
         }
+    }
+    /// The Supervisor section shows reports only; replies happen in the inbox thread
+    /// (web: Supervisor "Open task thread").
+    private var threadBar: some View {
+        let waiting = record.status == "waiting_input" && record.acceptsReply
+        return HStack(spacing: 10) {
+            Label(waiting ? "This task is waiting for your reply." : "Showing supervisor reports only.", systemImage: waiting ? "arrowshape.turn.up.left" : "info.circle")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Open Task Thread") { model.openTask(record.id) }
+                .help("Show the full conversation in the inbox").accessibilityIdentifier("supervisor-open-thread")
+        }
+        .padding(12).tsqGlass()
     }
     /// Replaces the reply field once the task is closed. An unsent draft can still be copied out.
     private var closedBar: some View {
