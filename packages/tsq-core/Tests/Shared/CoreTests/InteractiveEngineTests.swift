@@ -113,6 +113,7 @@ private actor InteractiveWorker {
 
     private func makeEngine(script: String, binary: String = "claude", worker: InteractiveWorker, tmux: TmuxConnection, relay: String? = nil,
                             environment: [String: String] = ProcessInfo.processInfo.environment,
+                            adjust: (inout InteractiveTiming) -> Void = { _ in },
                             errors: @escaping @Sendable (String) -> Void) async throws -> (DaemonEngine, LocalHTTPServer, URL) {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let bin = home.appendingPathComponent("bin")
@@ -139,6 +140,7 @@ private actor InteractiveWorker {
         """)
         var timing = InteractiveTiming()
         timing.readyWait = .milliseconds(300); timing.submitWait = .milliseconds(100); timing.replyDelay = .milliseconds(100)
+        adjust(&timing)
         let engine = DaemonEngine(configuration: config, paths: TaskSquadPaths(home: home), tokens: FixtureTokens(), environment: environment,
                                   tmux: tmux, timing: timing, relayServerURL: relay, onError: errors)
         return (engine, server, home)
@@ -188,6 +190,61 @@ private actor InteractiveWorker {
         XCTAssertTrue(log.contains("READY fixture-task"), log)
         XCTAssertTrue(log.contains("got:first é猫"), log)
         XCTAssertFalse(FileManager.default.fileExists(atPath: "/tmp/tsq-01FIXTURESESSION.fifo"))
+        await engine.stop()
+        await server.stop()
+    }
+
+    /// The startup gate: a CLI that never takes its prompt fails the task with a message that
+    /// quotes its screen, instead of a task that never moves (Go: TestStartGateFailsWhenNothingStarts).
+    func testCLIThatNeverStartsFailsWithItsScreen() async throws {
+        let tmux = try tmuxConnection()
+        defer { Task { _ = try? await tmux.run(["kill-server"]) } }
+        let worker = InteractiveWorker()
+        let (engine, server, home) = try await makeEngine(script: "#!/bin/sh\nprintf 'Choose the text style\\n'\nsleep 30\n",
+                                                          worker: worker, tmux: tmux,
+                                                          adjust: { $0.promptWatchInterval = .milliseconds(100); $0.startupDeadline = .seconds(1) },
+                                                          errors: { XCTFail($0) })
+        defer { try? FileManager.default.removeItem(at: home) }
+        try await engine.start()
+        try await wait { await worker.close != nil }
+        let close = await worker.close
+        XCTAssertEqual(close?["status"], .string("crashed"))
+        let text = close?["final_text"]?.string ?? ""
+        XCTAssertTrue(text.hasPrefix("Task could not start: claude-code did not take the prompt within 1s."), text)
+        XCTAssertTrue(text.contains("Choose the text style"), text)
+        try await wait { await engine.snapshots().first?.mode == .idle }
+        await engine.stop()
+        await server.stop()
+    }
+
+    /// A hook for the task opens the gate: the same slow screen is left alone once the CLI reports in.
+    func testCLIThatReportsAHookPassesTheStartupGate() async throws {
+        let tmux = try tmuxConnection()
+        defer { Task { _ = try? await tmux.run(["kill-server"]) } }
+        // Posts UserPromptSubmit to /hooks/event, as Claude Code's per-invocation settings make it do.
+        let script = """
+        #!/bin/sh
+        settings=""
+        while [ $# -gt 0 ]; do [ "$1" = "--settings" ] && settings="$2"; shift; done
+        url=$(grep -o 'http://localhost:[0-9]*/hooks/event?agent=[^"]*' "$settings" | head -1 | sed -e 's/localhost/127.0.0.1/' -e 's/\\\\u0026/\\&/g')
+        [ -n "$url" ] || exit 9
+        curl -s -H "Authorization: Bearer $TSQ_HOOK_TOKEN" -X POST "$url" -H 'Content-Type: application/json' --data-binary '{"hook_event_name":"UserPromptSubmit"}' >/dev/null
+        printf 'working\\n'
+        sleep 30
+        """
+        let worker = InteractiveWorker()
+        await worker.setManual()
+        let (engine, server, home) = try await makeEngine(script: script, worker: worker, tmux: tmux,
+                                                          adjust: { $0.promptWatchInterval = .milliseconds(100); $0.startupDeadline = .seconds(1) },
+                                                          errors: { XCTFail($0) })
+        defer { try? FileManager.default.removeItem(at: home) }
+        try await engine.start()
+        try await wait { await engine.snapshots().first?.mode == .running }
+        try await Task.sleep(for: .seconds(2.5))
+        let close = await worker.close
+        XCTAssertNil(close, "a CLI that reported its start was stopped")
+        let log = try String(contentsOf: home.appendingPathComponent(".tasksquad/logs/Claude-fixture/fixture-task.log"), encoding: .utf8)
+        XCTAssertTrue(log.contains(#"event=started via="UserPromptSubmit hook""#), log)
         await engine.stop()
         await server.stop()
     }

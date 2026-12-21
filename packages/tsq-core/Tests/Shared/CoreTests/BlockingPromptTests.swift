@@ -50,4 +50,47 @@ final class BlockingPromptTests: XCTestCase {
                                                 "running in Bypass Permissions mode", "Update available", "Select login method",
                                                 "Sign in with ChatGPT"])
     }
+
+    func testStartupGateMessages() {
+        let deadline = Duration.seconds(120), answer = Duration.seconds(600)
+        let signIn = BlockingPrompt.find(in: "  Sign in with ChatGPT to use Codex")
+        XCTAssertEqual(StartupGate.failure(cli: "codex", prompt: signIn, flagged: false, screen: "", waited: .zero,
+                                           startupDeadline: deadline, answerDeadline: answer),
+                       "codex is signed out (\"Sign in with ChatGPT\" is on screen). Sign in to it on this machine, then send the task again.")
+        let trust = BlockingPrompt.find(in: " Trust this folder?\n ❯ No, exit")
+        XCTAssertNil(StartupGate.failure(cli: "claude-code", prompt: trust, flagged: true, screen: "", waited: .seconds(300),
+                                         startupDeadline: deadline, answerDeadline: answer), "a person gets longer to answer")
+        XCTAssertEqual(StartupGate.failure(cli: "claude-code", prompt: trust, flagged: true, screen: "", waited: .seconds(601),
+                                           startupDeadline: deadline, answerDeadline: answer),
+                       "claude-code stopped at \"Trust this folder?\" and nobody answered it within 10m0s. Answer it once in a terminal on this machine, then send the task again.")
+        XCTAssertNil(StartupGate.failure(cli: "codex", prompt: nil, flagged: false, screen: "x", waited: .seconds(119),
+                                         startupDeadline: deadline, answerDeadline: answer))
+        XCTAssertEqual(StartupGate.failure(cli: "codex", prompt: nil, flagged: false, screen: "1\n2\n\n3\n4\n5\n6\n7   \n", waited: .seconds(121),
+                                           startupDeadline: deadline, answerDeadline: answer),
+                       "codex did not take the prompt within 2m0s. Its screen ended with:\n2\n3\n4\n5\n6\n7")
+        XCTAssertFalse(StartupGate.gated(.pi))
+        XCTAssertTrue(StartupGate.gated(.codex))
+    }
+
+    func testCodexSessionFileForTheWorkDirOpensTheGate() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let work = root.appendingPathComponent("work"), codex = root.appendingPathComponent("codex")
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        let now = Date()
+        let formatter = DateFormatter(); formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy/MM/dd"
+        let dir = codex.appendingPathComponent("sessions").appendingPathComponent(formatter.string(from: now))
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func write(_ name: String, _ cwd: String) throws {
+            let line = #"{"type":"session_meta","payload":{"id":"x","cwd":"\#(cwd)","base_instructions":"\#(String(repeating: "x", count: 200 << 10))"}}"# + "\n{}\n"
+            try Data(line.utf8).write(to: dir.appendingPathComponent(name))
+        }
+        let env = ["CODEX_HOME": codex.path]
+        try write("rollout-a-other.jsonl", "/elsewhere")
+        XCTAssertNil(StartupGate.codexSession(workDir: work.path, since: now, environment: env), "another folder's session")
+        try write("rollout-b-task.jsonl", work.path)
+        XCTAssertEqual(StartupGate.codexSession(workDir: work.path, since: now, environment: env).map { URL(fileURLWithPath: $0).lastPathComponent },
+                       "rollout-b-task.jsonl")
+        XCTAssertNil(StartupGate.codexSession(workDir: work.path, since: now.addingTimeInterval(60), environment: env), "written before the spawn")
+    }
 }

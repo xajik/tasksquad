@@ -618,7 +618,7 @@ public actor DaemonEngine {
         try? await artifacts?.writeTimestamped("[EVENT] event=running via=tmux")
         trackStarted(agent, taskID: agent.state.taskID, via: "tmux")
         let promptWatch = Task { [weak self] in
-            await self?.watchBlockingPrompts(agentID: agentID, generation: generation, session: session, artifacts: artifacts)
+            await self?.watchBlockingPrompts(agentID: agentID, generation: generation, session: session, artifacts: artifacts, spawned: Date())
         }
         defer { promptWatch.cancel() }
         let reader = Task {
@@ -669,16 +669,39 @@ public actor DaemonEngine {
 
     /// Flags the task while its tmux screen shows a BlockingPrompt and clears the flag
     /// once the prompt is gone. Clears only a flag it set itself, never one a hook set.
-    /// Answers a prompt with its safe answer once per appearance, and flags the task when
-    /// a prompt needs a person or is still there after it (Go: Agent.watchScreen).
-    private func watchBlockingPrompts(agentID: String, generation: UInt64, session: TmuxTaskSession, artifacts: RunArtifacts?) async {
-        var flagged = false, answered = false
+    /// Answers a prompt with its safe answer once per appearance, flags the task when a prompt
+    /// needs a person or is still there after it, and holds the startup gate (Go: Agent.watchScreen).
+    private func watchBlockingPrompts(agentID: String, generation: UInt64, session: TmuxTaskSession, artifacts: RunArtifacts?, spawned: Date) async {
+        guard let initial = agents[agentID] else { return }
+        let clock = ContinuousClock(), start = clock.now
+        let provider = initial.provider, workDir = initial.configuration.workDir, cli = provider.rawValue
+        var flagged = false, answered = false, started = !StartupGate.gated(provider)
         while true {
             do { try await Task.sleep(for: timing.promptWatchInterval) } catch { return }
             guard let agent = agents[agentID], agent.state.generation == generation, agent.tmux?.name == session.name else { return }
             let screen = (try? await session.tmux.run(["capture-pane", "-t", session.name, "-p"])) ?? ""
             guard agents[agentID]?.state.generation == generation else { return }
-            guard let prompt = BlockingPrompt.find(in: screen) else {
+            let prompt = BlockingPrompt.find(in: screen)
+            if !started {
+                if agents[agentID]?.state.startedVia.isEmpty == true, provider == .codex,
+                   let path = StartupGate.codexSession(workDir: workDir, since: spawned) {
+                    agents[agentID]?.state.markStarted("Codex session " + URL(fileURLWithPath: path).lastPathComponent)
+                }
+                let waited = clock.now - start
+                if let via = agents[agentID]?.state.startedVia, !via.isEmpty {
+                    started = true
+                    Log.info("[\(agent.configuration.name)] Started (\(via)) after \(StartupGate.minutes(.seconds(Int(waited.components.seconds))))")
+                    try? await artifacts?.writeTimestamped("[EVENT] event=started via=\"\(via)\"")
+                } else if let reason = StartupGate.failure(cli: cli, prompt: prompt, flagged: flagged, screen: screen, waited: waited,
+                                                           startupDeadline: timing.startupDeadline, answerDeadline: timing.answerDeadline) {
+                    Log.error("[\(agent.configuration.name)] Task could not start: \(reason)")
+                    try? await artifacts?.writeTimestamped("[EVENT] event=start_failed reason=\(Log.quote(reason))")
+                    agents[agentID]?.hookMessage = "Task could not start: " + reason
+                    await session.kill()
+                    return
+                }
+            }
+            guard let prompt else {
                 answered = false
                 if flagged {
                     flagged = false
@@ -989,6 +1012,7 @@ public actor DaemonEngine {
 
     /// Go's StopAndPause: posts this turn's reply and keeps the session open for a follow-up.
     private func pause(agentID: String, hookMessage: String, transcriptPath: String, fallback: String? = nil) async {
+        agents[agentID]?.state.markStarted(fallback == nil ? "turn end" : "waiting for input")
         guard let agent = agents[agentID], !agent.completionRequested else { return }
         let generation = agent.state.generation
         guard agents[agentID]?.state.claimNotification(generation: generation) == true else { return }
@@ -1321,6 +1345,9 @@ public actor DaemonEngine {
             let lifecycle = lifecycles[key] ?? SessionLifecycle()
             lifecycles[key] = lifecycle
             lifecycle.hook(body, now: Date())
+            if let event = HookAdapter.object(body)["hook_event_name"]?.string, !event.isEmpty {
+                agents[runtime]?.state.markStarted(event + " hook")
+            }
             if let text = LiveStatus.describe(body) { publishStatus(agentID: runtime, text: text) }
         }
         return .json(.object([:]))

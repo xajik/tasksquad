@@ -406,8 +406,15 @@ mid-turn would interrupt it). It answers only prompts whose Esc turns
 something down: Codex's "Hooks need review" (continue without trusting, so new
 hooks don't run) and Claude Code's external CLAUDE.md imports (disabled). It
 never gives trust. Any other startup prompt (folder trust, Claude Code's bypass
-warning, a sign-in screen) is shown in the portal as "Agent is waiting on a terminal prompt" for
+warning) is shown in the portal as "Agent is waiting on a terminal prompt" for
 you to answer in the live terminal.
+
+A task also has to show that its CLI took the prompt: a lifecycle hook for the
+task (Claude Code, agy, OpenCode, Claw) or, for Codex, its session file for the
+work dir under `~/.codex/sessions`. A sign-in screen fails the task at once. If
+nothing shows the CLI started within 2 minutes (10 when you were asked to answer
+a prompt), the task fails with a message naming the prompt or quoting the end of
+the screen, instead of waiting forever. Pi and stdout commands are not gated.
 
 Skills use `.agents/skills/<name>/SKILL.md`; synced custom agents use
 `.codex/agents/<name>.toml`. Commands are also exposed as skills named

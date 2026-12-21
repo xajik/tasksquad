@@ -246,6 +246,7 @@ func (a *Agent) OnLifecycleHook(body []byte) {
 	if json.Unmarshal(body, &in) != nil || in.Event == "" {
 		return
 	}
+	a.st.MarkStarted(in.Event + " hook")
 	if in.Event == "UserPromptSubmit" {
 		a.st.mu.Lock()
 		a.st.promptStartedAt = time.Now()

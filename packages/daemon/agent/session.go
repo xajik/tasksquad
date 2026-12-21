@@ -65,6 +65,7 @@ func (a *Agent) completeScoped(cfg *config.Config, status, transcriptPath, expec
 // follow-up or click "Complete session" to cleanly shut down.
 func (a *Agent) StopAndPause(cfg *config.Config, hookMessage, transcriptPath string) {
 	stopAt := time.Now()
+	a.st.MarkStarted("turn end")
 	a.st.mu.Lock()
 	mode := a.st.mode
 	completing := a.st.completing
@@ -334,6 +335,7 @@ func (a *Agent) closeSession(cfg *config.Config) {
 // continues running. If the server responds with close:true the session is
 // auto-closed immediately (same as StopAndPause auto-close path).
 func (a *Agent) PushIntermediateResponse(cfg *config.Config, promptResponse, transcriptPath string) {
+	a.st.MarkStarted("turn response")
 	a.st.mu.Lock()
 	mode := a.st.mode
 	sessionID := a.st.sessionID
@@ -381,6 +383,7 @@ func (a *Agent) PushIntermediateResponse(cfg *config.Config, promptResponse, tra
 // reply can be piped back via stdin.
 func (a *Agent) SetWaitingInput(cfg *config.Config, message string, transcriptPath string) {
 	logger.Info(fmt.Sprintf("[%s] SetWaitingInput called — message=%q transcript_path=%q", a.Config.Name, message, transcriptPath))
+	a.st.MarkStarted("waiting for input")
 	a.st.mu.Lock()
 	mode := a.st.mode
 	completing := a.st.completing

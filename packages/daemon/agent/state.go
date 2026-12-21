@@ -73,6 +73,10 @@ type AgentState struct {
 	paused     bool // when true, heartbeat is skipped
 	completing bool // set before internalComplete is called; prevents double-call
 	tuiBlocked bool // when true, relay stdin is gated; only settable while ModeRunning
+	// startedVia names the first sign that the CLI took this spawn's prompt
+	// (a hook for this task, a pinned CLI session, Codex's session file).
+	// Empty until then; the startup gate in prompt_watch.go waits for it.
+	startedVia string
 
 	// Identity
 	agentID   string // resolved from server on first heartbeat
@@ -258,9 +262,30 @@ func (s *AgentState) PinCLISessionID(sessionID string) bool {
 	defer s.mu.Unlock()
 	if s.cliSessionID == "" {
 		s.cliSessionID = sessionID
+		s.markStarted("CLI session " + sessionID)
 		return true
 	}
 	return s.cliSessionID == sessionID
+}
+
+// MarkStarted records the first sign that the CLI took its prompt.
+func (s *AgentState) MarkStarted(via string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.markStarted(via)
+}
+
+func (s *AgentState) markStarted(via string) {
+	if s.startedVia == "" {
+		s.startedVia = via
+	}
+}
+
+// StartedVia returns how the CLI was seen to start, or "" if it hasn't yet.
+func (s *AgentState) StartedVia() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.startedVia
 }
 
 // CLISessionID returns the CLI tool's own pinned session ID ("" until a hook

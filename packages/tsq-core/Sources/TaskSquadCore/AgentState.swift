@@ -22,6 +22,9 @@ public struct AgentState: Sendable, Equatable {
     public private(set) var taskID = ""
     public private(set) var sessionID = ""
     public private(set) var cliSessionID = ""
+    /// The first sign this spawn's CLI took its prompt (a hook for this task, a pinned CLI
+    /// session, Codex's session file); empty until then (Go: AgentState.startedVia).
+    public private(set) var startedVia = ""
     /// This spawn reopened the provider CLI's own session (`claude --resume <id>`).
     public private(set) var resumed = false
     public private(set) var generation: UInt64 = 0
@@ -63,6 +66,7 @@ public struct AgentState: Sendable, Equatable {
         taskID = id
         sessionID = ""
         cliSessionID = ""
+        startedVia = ""
         resumed = false
         completing = false
         notifyPosted = false
@@ -78,8 +82,12 @@ public struct AgentState: Sendable, Equatable {
 
     public mutating func pinCLISessionID(_ id: String) -> Bool {
         guard !id.isEmpty else { return true }
-        if cliSessionID.isEmpty { cliSessionID = id; return true }
+        if cliSessionID.isEmpty { cliSessionID = id; markStarted("CLI session " + id); return true }
         return cliSessionID == id
+    }
+
+    public mutating func markStarted(_ via: String) {
+        if startedVia.isEmpty { startedVia = via }
     }
 
     public mutating func markResumed() { resumed = true }

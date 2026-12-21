@@ -14,6 +14,10 @@ public struct InteractiveTiming: Sendable {
     public var fifoOpenTimeout: Duration = .seconds(5)
     /// How often a task's screen is checked for a prompt that blocks it (BlockingPrompt).
     public var promptWatchInterval: Duration = .seconds(5)
+    /// How long a CLI may take to start on its own, and how long once the user was
+    /// asked to answer a prompt (Go: startupDeadline, answerDeadline).
+    public var startupDeadline: Duration = .seconds(120)
+    public var answerDeadline: Duration = .seconds(600)
     public init() { }
 }
 
