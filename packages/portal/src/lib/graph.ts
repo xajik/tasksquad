@@ -168,6 +168,15 @@ export const REPORT_MAX_MS = 90 * 86_400_000
 export const defaultReportSettings: GraphReportSettings = { enabled: false, interval_ms: 86_400_000, agent_id: null }
 
 export interface GraphSnapshot extends GraphSummary {
+  agent_capacity?: Array<{
+    id: string
+    name: string
+    slots: number
+    active: number
+    cleaning: number
+    stopping: number
+    seen_at: number
+  }>
   report_settings?: GraphReportSettings
   report_count?: number
   latest_report_at?: number | null

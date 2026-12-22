@@ -471,6 +471,20 @@ export function Graphs({
             aria-labelledby={`graph-tab-${view}`}
             className="space-y-4 min-w-0"
           >
+            {current.agent_capacity?.filter(a => a.cleaning || a.stopping ||
+              (a.slots > 0 && a.active >= a.slots && current.assignments.some(job => job.status === 'pending'))
+            ).map(a => (
+              <div key={a.id} role="status" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+                <strong>{a.name}</strong> · {a.active}{a.slots > 0 ? ` of ${a.slots}` : ''} slots occupied
+                {a.cleaning > 0 && ` · ${a.cleaning} wrapping up`}
+                {a.stopping > 0 && ` · awaiting termination confirmation for ${a.stopping}`}
+                <p className="text-muted-foreground">
+                  {a.slots > 0 && a.active >= a.slots && 'New work waits for a free slot. '}
+                  {a.stopping > 0 && 'The daemon must confirm shutdown on a heartbeat. '}
+                  Last heartbeat {new Date(a.seen_at).toLocaleTimeString()}.
+                </p>
+              </div>
+            ))}
             <GraphDashboardPanels
               key={`${current.id}-${view}`}
               view={view}
@@ -521,6 +535,11 @@ export function Graphs({
                   <Link key={t.id} className="text-primary underline" to={`/dashboard/tasks/${t.task_id}`}>
                     {agents.find((a) => a.id === t.agent_id)?.name ?? t.agent_id}:{' '}
                     {current.assignments.find((a) => a.id === t.assignment_id)?.role} · {t.status}
+                    {t.status === 'pending' && (
+                      t.deadline <= now
+                        ? ' · start timed out, awaiting maintenance'
+                        : ` · waiting for pickup until ${new Date(t.deadline).toLocaleTimeString()}`
+                    )}
                   </Link>
                 ))}
               </section>

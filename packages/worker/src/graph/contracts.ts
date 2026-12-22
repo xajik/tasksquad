@@ -77,6 +77,9 @@ export interface Rule {
   predicates: string[]
   scope: string
 }
+// Separate launch budget. Keep the configured execution duration for the bound session.
+export const DISPATCH_TIMEOUT_MS = 15 * 60_000
+
 export interface Policy {
   agents: string[]
   grader: string

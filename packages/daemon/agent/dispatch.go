@@ -42,13 +42,13 @@ func (a *Agent) processResponse(cfg *config.Config, resp map[string]any) {
 		return
 	}
 
-	// When running or waiting for input: check if the server signalled a cancel, close, or learn.
+	// A terminal task supersedes cleanup. Ordinary user close still lets steps finish.
+	if cancel, _ := resp["cancel"].(bool); cancel && currentMode != ModeIdle {
+		task, _ := resp["task_id"].(string)
+		a.completeScoped(cfg, string(agentmode.StatusCancelled), "", task, "")
+		return
+	}
 	if currentMode == ModeRunning || currentMode == ModeWaitingInput {
-		if cancel, _ := resp["cancel"].(bool); cancel {
-			logger.Info(fmt.Sprintf("[%s] Task cancelled by server", a.Config.Name))
-			go a.Complete(cfg, string(agentmode.StatusCancelled), "")
-			return
-		}
 		if close_, _ := resp["close"].(bool); close_ {
 			logger.Info(fmt.Sprintf("[%s] Session closed by server (user completed)", a.Config.Name))
 			go a.closeSession(cfg)

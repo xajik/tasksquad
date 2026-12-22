@@ -201,6 +201,7 @@ export async function eligibility(
       AND (a.max_parallel_tasks=0 OR a.max_parallel_tasks > (SELECT COUNT(*) FROM (
         SELECT t.id FROM tasks t WHERE t.agent_id=a.id AND t.status='pending'
         UNION SELECT s.task_id FROM sessions s WHERE s.agent_id=a.id AND s.closed_at IS NULL
+        UNION SELECT json_extract(j.value,'$.task_id') FROM graph_agent_capabilities cap,json_each(cap.active_tasks) j WHERE cap.agent_id=a.id
         UNION SELECT ga.task_id FROM graph_reservations r JOIN graph_attempts ga ON ga.id=r.attempt_id WHERE r.agent_id=a.id)))`,candidate).first() : await sql(
       db,
       `SELECT a.id FROM agents a LEFT JOIN agent_state s ON s.agent_id=a.id

@@ -74,7 +74,16 @@ func (a *Agent) captureTerminalState(sess string) (content string, path string) 
 // spawned), has its whole process group terminated.
 func (a *Agent) closeProcessResources(status, sess, fifo string, pw io.WriteCloser, pid int, outputDone chan struct{}) {
 	if sess != "" {
-		exec.Command(tmuxBin, "kill-session", "-t", sess).Run()
+		for {
+			if exec.Command(tmuxBin, "kill-session", "-t", "="+sess).Run() == nil {
+				break
+			}
+			if exec.Command(tmuxBin, "has-session", "-t", "="+sess).Run() != nil {
+				break
+			}
+			logger.Warn(fmt.Sprintf("[%s] Waiting for tmux session %s to terminate", a.Config.Name, sess))
+			time.Sleep(time.Second)
+		}
 	} else if pw != nil {
 		pw.Close()
 	}
@@ -157,6 +166,10 @@ func (a *Agent) internalComplete(cfg *config.Config, status, sessionID, agentID,
 	}
 
 	a.st.mu.Lock()
+	if a.st.cleanupTimer != nil {
+		a.st.cleanupTimer.Stop()
+		a.st.cleanupTimer = nil
+	}
 	startedAt := a.st.startedAt
 	a.st.mu.Unlock()
 

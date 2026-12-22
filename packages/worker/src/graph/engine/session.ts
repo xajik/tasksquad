@@ -1,4 +1,4 @@
-import { hash } from '../contracts.js'
+import { DISPATCH_TIMEOUT_MS, hash } from '../contracts.js'
 import { EXECUTION_ROLES } from '../roles.js'
 import { id, sql, type Assignment, type Attempt } from '../store.js'
 
@@ -14,14 +14,16 @@ export async function bindStatement(
 ): Promise<D1PreparedStatement[]> {
   const t = await sql(db, 'SELECT * FROM graph_attempts WHERE task_id=?', taskId).first<Attempt>()
   if (!t) return []
-  if (t.agent_id !== agentId || t.status !== 'pending' || t.session_id || t.deadline <= Date.now())
+  const now = Date.now()
+  if (t.agent_id !== agentId || t.status !== 'pending' || t.session_id || Math.min(t.deadline, t.created_at + DISPATCH_TIMEOUT_MS) <= now)
     throw new Error('Unexpected graph run')
   return [
     sql(db, 'INSERT INTO graph_run_claims(task_id,session_id) VALUES(?,?)', taskId, sessionId),
     sql(
       db,
-      "UPDATE graph_attempts SET session_id=?,status='running' WHERE id=? AND session_id IS NULL AND status='pending'",
+      "UPDATE graph_attempts SET session_id=?,status='running',deadline=deadline+MAX(0,?-created_at) WHERE id=? AND session_id IS NULL AND status='pending'",
       sessionId,
+      now,
       t.id
     )
   ]

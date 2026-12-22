@@ -16,8 +16,9 @@ import (
 var defaultsTOML []byte
 
 type ServerConfig struct {
-	URL          string `toml:"url"`
-	PollInterval int    `toml:"poll_interval"`
+	CleanupTimeoutSeconds int    `toml:"cleanup_timeout_seconds" json:"CleanupTimeoutSeconds,omitempty"`
+	URL                   string `toml:"url"`
+	PollInterval          int    `toml:"poll_interval"`
 }
 
 // AgentConfig holds per-agent settings. The ID is the server-side agent ID

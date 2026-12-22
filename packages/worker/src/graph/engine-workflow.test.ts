@@ -215,6 +215,42 @@ describe('graph execution workflow', () => {
     expect(nodes.some((n) => n.kind === 'restoration')).toBe(true)
   })
 
+  it('expires an unstarted dispatch and rejects even a previously prepared session open', async () => {
+    const { g, agent, assignmentId } = await preparedExecution()
+    const attempt = await sql(db, 'SELECT * FROM graph_attempts WHERE assignment_id=?', assignmentId)
+      .first<{ task_id: string; id: string }>()
+    const session = crypto.randomUUID()
+    const bind = await bindStatement(db, attempt!.task_id, agent, session)
+    await sql(db, 'UPDATE graph_attempts SET created_at=?,deadline=? WHERE id=?',
+      Date.now() - 16 * 60_000, Date.now() + 3600_000, attempt!.id).run()
+    await expect(bindStatement(db, attempt!.task_id, agent, session)).rejects.toThrow('Unexpected graph run')
+    await maintenance(env(), g.id)
+    expect(await sql(db, 'SELECT status FROM graph_attempts WHERE id=?', attempt!.id).first()).toMatchObject({status:'timeout'})
+    expect(await rows(db, 'SELECT * FROM graph_reservations WHERE attempt_id=?', attempt!.id)).toHaveLength(0)
+    await expect(db.batch([
+      sql(db, "INSERT INTO sessions(id,task_id,agent_id,status,started_at) VALUES(?,?,?,'running',0)",
+        session, attempt!.task_id, agent), ...bind
+    ])).rejects.toThrow('agent capacity or task changed')
+    expect(await rows(db, 'SELECT * FROM sessions WHERE id=?', session)).toHaveLength(0)
+  })
+
+  it('keeps the execution budget when session open beats a pending timeout', async () => {
+    const { agent, assignmentId } = await preparedExecution()
+    const t = (await sql(db, 'SELECT id,task_id FROM graph_attempts WHERE assignment_id=?', assignmentId)
+      .first<{ id: string; task_id: string }>())!
+    const now = Date.now()
+    await sql(db, 'UPDATE graph_attempts SET created_at=?,deadline=? WHERE id=?', now - 600_000, now + 1200_000, t.id).run()
+    const session = crypto.randomUUID()
+    await db.batch([
+      sql(db, "INSERT INTO sessions(id,task_id,agent_id,status,started_at) VALUES(?,?,?,'running',?)", session, t.task_id, agent, now),
+      ...await bindStatement(db, t.task_id, agent, session)
+    ])
+    await expect(sql(db, "UPDATE graph_attempts SET status='timeout',completed_at=? WHERE id=?", now + 300_000, t.id)
+      .run()).rejects.toThrow('graph attempt changed')
+    const bound = await sql(db, 'SELECT deadline FROM graph_attempts WHERE id=?', t.id).first<{ deadline: number }>()
+    expect(bound!.deadline).toBeGreaterThanOrEqual(now + 1800_000)
+  })
+
   it('fences timed-out workers while retaining their reservation for reconciliation', async () => {
     const { g, agent, assignmentId } = await preparedExecution()
     const attempt = (

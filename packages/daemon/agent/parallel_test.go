@@ -102,3 +102,69 @@ func TestParallelOffersRunTogetherAndCloseTheirOwnSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanupRecovery(t *testing.T) {
+	if cleanupTimeout(0) != time.Hour || cleanupTimeout(-1) != time.Hour || cleanupTimeout(45) != 45*time.Second {
+		t.Fatal("invalid cleanup timeout")
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	keyring.MockInit()
+	keyring.Set("tasksquad-daemon", "cli-token", "tsq_cli_fixture")
+	keyring.Set("tasksquad-daemon", "cli-token-expiry", time.Now().Add(24*time.Hour).Format(time.RFC3339))
+	closed := make(chan string, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/daemon/session/close" {
+			var body struct {
+				Status string
+				ID     string `json:"session_id"`
+			}
+			json.NewDecoder(r.Body).Decode(&body)
+			closed <- body.ID + "-" + body.Status
+		}
+		w.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	cfg := &config.Config{}
+	cfg.Server.URL = server.URL
+	cfg.Server.CleanupTimeoutSeconds = 1
+	root := New(config.AgentConfig{ID: "agent", Name: "cleanup", Provider: "stdout", WorkDir: dir})
+	root.slots = map[string]*Agent{}
+	updates := []any{}
+	for _, id := range []string{"first", "second", "third"} {
+		slot := root
+		if id != "first" {
+			slot = New(root.Config)
+		}
+		root.slots[id] = slot
+		slot.st.taskID = id
+		slot.st.agentID = "agent"
+		slot.st.sessionID = id
+		slot.st.mode = ModeLearning
+		updates = append(updates, map[string]any{"task_id": id, "cancel": true})
+	}
+	if len(root.activeTasks()) != 3 {
+		t.Fatal("expected 3 occupied slots")
+	}
+	root.processParallel(cfg, map[string]any{"task_updates": updates})
+	root.processParallel(cfg, map[string]any{"task_updates": updates})
+	want := map[string]bool{"first-cancelled": true, "second-cancelled": true, "third-cancelled": true}
+	for len(want) > 0 {
+		select {
+		case got := <-closed:
+			if !want[got] {
+				t.Fatal(got)
+			}
+			delete(want, got)
+		case <-time.After(5 * time.Second):
+			t.Fatal(want)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(root.activeTasks()) != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(root.activeTasks()) != 0 {
+		t.Fatal("cleanup slots did not drain")
+	}
+}

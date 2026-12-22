@@ -79,9 +79,10 @@ type AgentState struct {
 	startedVia string
 
 	// Identity
-	agentID   string // resolved from server on first heartbeat
-	sessionID string
-	taskID    string
+	agentID      string // resolved from server on first heartbeat
+	sessionID    string
+	cleanupTimer *time.Timer
+	taskID       string
 
 	// Process handles (active while task runs)
 	proc       *exec.Cmd

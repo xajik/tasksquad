@@ -13,7 +13,7 @@ Open **Settings → Budgets, retries and maintenance** to change these defaults.
 | Planning attempt budget | 20 | Additional cap on decompose, plan and merge attempts. |
 | Declared execution cost limit | 100 | Cumulative cost declared by plans at dispatch. |
 | Reserved recovery cost limit | 25 | Recovery cost that executions can reserve at once. |
-| Job deadline | 30 min | Time from dispatch before an attempt can time out. |
+| Job deadline | 30 min | Time allowed after the session starts. Pickup has a separate limit of 15 minutes or the job deadline, whichever is shorter. |
 | Candidate TTL | 24 h | Age from the assignment’s availability time before [cleanup](/docs/graph/cron) can expire it. |
 | Maintenance interval | 60 min | Frequency of goal review, task review and cleanup. |
 | Evidence freshness | 24 h | Maximum lifetime from observation to expiry. |

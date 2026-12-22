@@ -1,4 +1,4 @@
-import { verifyGoal } from './contracts.js'
+import { DISPATCH_TIMEOUT_MS, verifyGoal } from './contracts.js'
 import { type Graph, type Assignment, type Data, sql, rows, configuration } from './store.js'
 import { dispatchContext, eligibility } from './eligibility.js'
 import { candidateWeights } from './weights.js'
@@ -196,6 +196,15 @@ export async function snapshot(db: D1Database, g: Graph, enabled = true, slim = 
   return {
     ...g,
     config: c,
+    agent_capacity: await rows(db, `SELECT a.id,a.name,a.max_parallel_tasks AS slots,c.seen_at,
+      json_array_length(c.active_tasks) AS active,
+      (SELECT count(*) FROM json_each(c.active_tasks) WHERE json_extract(value,'$.status')='wrapping_up') AS cleaning,
+      (SELECT count(*) FROM json_each(c.active_tasks) j JOIN tasks t ON t.id=json_extract(j.value,'$.task_id')
+         WHERE t.agent_id=a.id AND t.status IN ('done','failed','cancelled')) AS stopping
+      FROM agents a JOIN graph_agent_capabilities c ON c.agent_id=a.id
+      WHERE a.team_id=? AND a.id IN (SELECT value FROM json_each(?)) AND json_array_length(c.active_tasks)>0
+      ORDER BY a.id`, g.team_id, JSON.stringify([...c.policy.agents, c.policy.grader, c.policy.decomposer, c.policy.fallback])),
+
     nodes: nodes.map((n) => {
       const history = JSON.parse(n.state_history) as { id: number; state: string; reason: string | null; created_at: number }[]
       const latest = history.at(-1)
@@ -213,7 +222,9 @@ export async function snapshot(db: D1Database, g: Graph, enabled = true, slim = 
     // The page never reads the role template (~10 KB per assignment), so the interactive
     // view omits it; archived snapshots keep the full row.
     assignments: slim ? assignments.map(slimAssignment) : assignments,
-    attempts,
+    attempts: attempts.map(t => t.status === 'pending'
+      ? { ...t, deadline: Math.min(Number(t.deadline), Number(t.created_at) + DISPATCH_TIMEOUT_MS) }
+      : t),
     results,
     events,
     resources,

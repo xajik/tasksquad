@@ -318,7 +318,8 @@ func TestGraphResultRunsCloseStepsBeforeClosing(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.URL = api.URL
 	oldBin := tmuxBin
-	tmuxBin = "/nonexistent/tmux"
+	cfg.Server.CleanupTimeoutSeconds = 1
+	tmuxBin = "/usr/bin/false"
 	defer func() { tmuxBin = oldBin }()
 	a := New(config.AgentConfig{ID: "agent", Provider: "codex", WorkDir: t.TempDir()})
 	a.st.taskID = "task"
@@ -338,11 +339,21 @@ func TestGraphResultRunsCloseStepsBeforeClosing(t *testing.T) {
 		t.Fatalf("steps %v", pending)
 	}
 	mu.Lock()
-	defer mu.Unlock()
-	if notify["close_steps"] != true {
+	advertised, premature := notify["close_steps"], closed
+	mu.Unlock()
+	if advertised != true {
 		t.Fatalf("daemon did not advertise close step support: %v", notify)
 	}
-	if closed {
+	if premature {
 		t.Fatal("session closed before the steps ran")
+	}
+	// No Stop hook arrives. The watchdog must finish the session on its own.
+	for a.st.ModeValue() != ModeIdle && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !closed || a.st.ModeValue() != ModeIdle {
+		t.Fatal("cleanup timeout did not release slot")
 	}
 }

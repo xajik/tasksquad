@@ -447,7 +447,7 @@ describe('graph inbox, review and access', () => {
         ...ex.statements,
         sql(db, "UPDATE graph_assignments SET status='running',attempt_count=1 WHERE id=?", ex.id),
         sql(db, "INSERT INTO tasks(id,team_id,agent_id,sender_id,subject,status,created_at) VALUES(?,?,?,?,'x','running',0)", task, g.team_id, agent, user),
-        sql(db, "INSERT INTO graph_attempts(id,assignment_id,task_id,agent_id,epoch,deadline,created_at) VALUES(?,?,?,?,1,?,0)", attempt, ex.id, task, agent, Date.now() + 600_000)
+        sql(db, "INSERT INTO graph_attempts(id,assignment_id,task_id,agent_id,epoch,deadline,created_at) VALUES(?,?,?,?,1,?,?)", attempt, ex.id, task, agent, Date.now() + 600_000, Date.now())
       ])
       await db.batch([
         sql(db, "INSERT INTO sessions(id,task_id,agent_id,status,started_at) VALUES(?,?,?,'running',0)", session, task, agent),

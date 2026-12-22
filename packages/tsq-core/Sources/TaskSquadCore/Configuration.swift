@@ -6,7 +6,12 @@ public struct DaemonConfiguration: Codable, Equatable, Sendable {
     public struct Server: Codable, Equatable, Sendable {
         public var url = "https://api.tasksquad.ai"
         public var pollInterval = 60
-        enum CodingKeys: String, CodingKey { case url = "URL", pollInterval = "PollInterval" }
+        public var cleanupTimeoutSeconds: Int?
+        public var cleanupTimeout: Duration {
+            guard let seconds = cleanupTimeoutSeconds, seconds > 0, seconds <= Int64.max / 1_000_000_000 else { return .seconds(3600) }
+            return .seconds(seconds)
+        }
+        enum CodingKeys: String, CodingKey { case url = "URL", pollInterval = "PollInterval", cleanupTimeoutSeconds = "CleanupTimeoutSeconds" }
     }
     public struct Agent: Codable, Equatable, Sendable, Identifiable {
         public var id: String
@@ -96,6 +101,9 @@ public struct DaemonConfiguration: Codable, Equatable, Sendable {
         }
         let server = try table("server")
         result.server.url = try string(server, "url", result.server.url)
+        if server["cleanup_timeout_seconds"] != nil {
+            result.server.cleanupTimeoutSeconds = try integer(server, "cleanup_timeout_seconds", 3600)
+        }
         result.server.pollInterval = try integer(server, "poll_interval", result.server.pollInterval)
         result.hooks.port = try integer(table("hooks"), "port", result.hooks.port)
         result.ui.port = try integer(table("ui"), "port", result.ui.port)

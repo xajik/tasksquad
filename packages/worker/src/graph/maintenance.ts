@@ -11,7 +11,7 @@ import {
   releaseRecovery
 } from './store.js'
 import { retryDelay } from './engine.js'
-import { hash } from './contracts.js'
+import { DISPATCH_TIMEOUT_MS, hash } from './contracts.js'
 import { planContext } from './engine/shared.js'
 import { abandonStranded } from './engine/owner.js'
 import { reportJob } from './reports.js'
@@ -91,9 +91,10 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
     }
   >(
     db,
-    `SELECT t.*,a.role,a.input,a.node_id,a.edge_id,a.attempt_count,a.max_attempts FROM graph_attempts t JOIN graph_assignments a ON a.id=t.assignment_id WHERE a.graph_id=? AND t.status IN ('pending','running') AND t.deadline<=? AND NOT EXISTS(SELECT 1 FROM graph_results r WHERE r.attempt_id=t.id AND r.status!='stale')`,
+    `SELECT t.*,a.role,a.input,a.node_id,a.edge_id,a.attempt_count,a.max_attempts FROM graph_attempts t JOIN graph_assignments a ON a.id=t.assignment_id WHERE a.graph_id=? AND t.status IN ('pending','running') AND (t.deadline<=? OR (t.status='pending' AND t.created_at<=?)) AND NOT EXISTS(SELECT 1 FROM graph_results r WHERE r.attempt_id=t.id AND r.status!='stale')`,
     g.id,
-    now
+    now,
+    now - DISPATCH_TIMEOUT_MS
   )
   for (const t of expired) {
     const ops = [
@@ -145,7 +146,7 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
       ops.push(
         releaseRecovery(db, g.id, Number(JSON.parse(t.input).plan.recovery_cost))
       )
-    await commit(db, g, 'timeout', t.id, {}, ops)
+    await commit(db, g, 'timeout', t.id, { phase: t.session_id ? 'execution' : 'dispatch' }, ops)
   }
   // Close ancestors stranded by older successful continuations. A blocked continuation
   // is still the active owner-input path, including when its reply was repaired.

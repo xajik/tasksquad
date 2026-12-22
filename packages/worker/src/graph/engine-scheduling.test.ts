@@ -209,6 +209,18 @@ describe('graph scheduling and maintenance', () => {
     const reason = async () =>
       ((await snapshot(db, await graph(db, g.id))).waiting as Record<string, { code: string }>)[assignmentId]
         .code
+    const occupied = Array.from({ length: 3 }, () => ({ task_id: crypto.randomUUID(), status: 'wrapping_up' }))
+    await db.batch([
+      sql(db, "UPDATE agents SET parallel_capable=1,max_parallel_tasks=3,status='wrapping_up' WHERE id=?", agent),
+      sql(db, 'UPDATE graph_agent_capabilities SET active_tasks=? WHERE agent_id=?', JSON.stringify(occupied), agent)
+    ])
+    expect(await reason()).toBe('agent')
+    expect((await snapshot(db, await graph(db, g.id))).agent_capacity).toMatchObject([
+      { id: agent, active: 3, cleaning: 3, slots: 3 }
+    ])
+    await sql(db, "UPDATE graph_agent_capabilities SET active_tasks='[]' WHERE agent_id=?", agent).run()
+    expect(await reason()).not.toBe('agent')
+    await sql(db, "UPDATE agents SET parallel_capable=0,max_parallel_tasks=1,status='idle' WHERE id=?", agent).run()
     await run(db, g.id, 'pause')
     expect(await reason()).toBe('paused')
     await sql(db, "UPDATE graphs SET status='running' WHERE id=?", g.id).run()

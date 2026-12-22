@@ -462,6 +462,13 @@ func (a *Agent) SetWaitingInput(cfg *config.Config, message string, transcriptPa
 	}
 }
 
+func cleanupTimeout(seconds int) time.Duration {
+	if seconds <= 0 || seconds > int((1<<63-1)/time.Second) {
+		return time.Hour
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // startCloseSequence transitions the agent to ModeLearning and begins executing
 // the provided steps sequentially via tmux. Each step is sent as-is to the active
 // tmux session; the next step starts only after the Stop hook fires (CLI finished
@@ -481,6 +488,15 @@ func (a *Agent) startCloseSequence(cfg *config.Config, steps []string) {
 	a.st.mu.Lock()
 	sess := a.st.tmuxSession
 	taskID := a.st.taskID
+	if sess != "" && !a.st.completing {
+		// One budget for the entire sequence. Scope the callback to this tmux session
+		// so a late timer cannot interrupt another run of the same task.
+		a.st.cleanupTimer = time.AfterFunc(cleanupTimeout(cfg.Server.CleanupTimeoutSeconds), func() {
+			if a.completeScoped(cfg, string(agentmode.StatusClosed), "", taskID, sess) {
+				logger.Warn(fmt.Sprintf("[%s] Cleanup timed out for task %s", a.Config.Name, taskID))
+			}
+		})
+	}
 	a.st.mu.Unlock()
 
 	analytics.Track("task_close_sequence_started", map[string]interface{}{

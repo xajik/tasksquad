@@ -46,3 +46,20 @@ it('enforces limits at open, drains on reduction, and routes replies to the owni
   expect(otherDevice).toMatchObject({ offers: [] })
   expect((await sql(db,'SELECT count(*) AS n FROM sessions WHERE agent_id=? AND closed_at IS NULL',agent).first())?.n).toBe(12)
 })
+
+it('keeps all three cleanup slots occupied until the daemon stops reporting them', async () => {
+  const { agent, team, user } = await fixture()
+  const ids = Array.from({ length: 6 }, () => crypto.randomUUID())
+  await db.batch(ids.map((id, i) => sql(db,
+    'INSERT INTO tasks(id,team_id,agent_id,sender_id,subject,status,created_at) VALUES(?,?,?,?,?,?,?)',
+    id, team, agent, user, 'cleanup fixture', i < 3 ? 'done' : 'pending', i)))
+  const active = ids.slice(0, 3).map(task_id => ({ task_id, status: 'wrapping_up' }))
+  const poll = (tasks: typeof active) => parallelHeartbeat({ DB: db } as Env,
+    { id: agent, status: 'idle', daemon_device: 'fixture', active_tasks: tasks }, team,
+    { last_seen: null, reset_pending: 0, paused: 0, max_parallel_tasks: 3 }, Date.now(), 60000)
+  expect(await poll(active)).toMatchObject({
+    offers: [], task_updates: active.map(({task_id}) => ({task_id, cancel: true}))
+  })
+  expect((await poll(active.slice(1))).offers).toHaveLength(1)
+  expect((await poll([])).offers).toHaveLength(3)
+})

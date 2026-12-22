@@ -511,7 +511,12 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
   const now = Date.now()
   if (env.ACTION_GRAPH_ENABLED !== undefined) {
     const capable = agentEntries.filter(e => e.graph_isolation_version === 1)
-    if (capable.length) await env.DB.batch(capable.map(e => env.DB.prepare('INSERT INTO graph_agent_capabilities(agent_id,version,seen_at) VALUES(?,1,?) ON CONFLICT(agent_id) DO UPDATE SET version=1,seen_at=excluded.seen_at').bind(e.id,now)))
+    if (capable.length) await env.DB.batch(capable.map(e => {
+      const active = (e.active_tasks ?? []).map(({ task_id, status, close_step_idx }) => ({ task_id, status, close_step_idx }))
+      return env.DB.prepare(`INSERT INTO graph_agent_capabilities(agent_id,version,seen_at,active_tasks) VALUES(?,1,?,?)
+        ON CONFLICT(agent_id) DO UPDATE SET version=1,seen_at=excluded.seen_at,active_tasks=excluded.active_tasks
+        WHERE excluded.seen_at>=graph_agent_capabilities.seen_at`).bind(e.id,now,JSON.stringify(active))
+    }))
     // The daemon clears its task id on returning to idle, so an idle heartbeat carries none. An idle agent has no
     // live process, which confirms termination of every attempt already closed out (completed/timeout/cancelled).
     const idle = agentEntries.filter(e => !e.active_tasks && e.status === AgentStatus.Idle)
@@ -703,9 +708,11 @@ export async function sessionOpen(req: Request, env: Env, _ctx: unknown, daemon:
     )
   }
 
-  if (env.ACTION_GRAPH_ENABLED !== undefined) openOps.push(...await bindStatement(env.DB, task_id, agentId, sessionId))
-  try { await env.DB.batch(openOps) } catch (error) {
-    if (String(error).includes('agent capacity or task changed')) return err('agent_capacity_or_task_changed', 409)
+  try {
+    if (env.ACTION_GRAPH_ENABLED !== undefined) openOps.push(...await bindStatement(env.DB, task_id, agentId, sessionId))
+    await env.DB.batch(openOps)
+  } catch (error) {
+    if (String(error).includes('Unexpected graph run') || String(error).includes('agent capacity or task changed')) return err('agent_capacity_or_task_changed', 409)
     throw error
   }
 

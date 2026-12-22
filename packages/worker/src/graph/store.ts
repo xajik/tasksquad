@@ -56,6 +56,7 @@ export interface Attempt {
   epoch: number
   status: string
   deadline: number
+  created_at: number
 }
 export interface Result {
   id: string

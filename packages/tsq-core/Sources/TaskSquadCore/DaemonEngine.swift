@@ -17,6 +17,7 @@ public actor DaemonEngine {
         var artifacts: RunArtifacts?
         var completionOverride: CompletionStatus?
         var serverClosed = false
+        var cleanupTimer: Task<Void, Never>?
         var resetRequested = false
         /// Server auto-closed after a paused reply: reset without posting a close.
         var autoClosed = false
@@ -376,12 +377,15 @@ public actor DaemonEngine {
             if mode == .idle, portalTasks[id] == nil, let portalID = item["portal"]?["id"]?.string, !portalID.isEmpty {
                 startPortal(agentID: id, portalID: portalID)
             }
-            if mode == .running || mode == .waitingInput {
-                if item["cancel"] == .bool(true) {
-                    Log.info("[\(name(id))] Task cancelled by server")
-                    Task { await self.requestCompletion(agentID: id, status: .cancelled) }
-                    continue
+            if mode != .idle, item["cancel"] == .bool(true) {
+                let generation = agent.state.generation
+                Task {
+                    guard self.agents[id]?.state.generation == generation else { return }
+                    await self.requestCompletion(agentID: id, status: .cancelled, expectedTask: agent.state.taskID)
                 }
+                continue
+            }
+            if mode == .running || mode == .waitingInput {
                 if mode == .waitingInput, let steps = item["close_steps"]?.array?.compactMap({ $0.string }).filter({ !$0.isEmpty }), !steps.isEmpty {
                     Log.info("[\(name(id))] Server requested close sequence (\(steps.count) steps)")
                     startCloseSequence(agentID: id, steps: steps)
@@ -758,6 +762,8 @@ public actor DaemonEngine {
 
     private func complete(agentID: String, generation: UInt64, status: CompletionStatus) async {
         guard agents[agentID]?.state.generation == generation else { return }
+        agents[agentID]?.cleanupTimer?.cancel()
+        agents[agentID]?.cleanupTimer = nil
         closeRelay(agentID)
         let reportedSession = agents[agentID]?.state.sessionID ?? ""
         let tail = agents[agentID]?.output.finish() ?? []
@@ -994,7 +1000,15 @@ public actor DaemonEngine {
         if let session = agent.tmux {
             let capture = await session.capture()
             if agents[agentID]?.state.generation == generation { agents[agentID]?.terminalCapture = capture }
-            await session.kill()
+            // A failed kill must not strand a completionRequested runtime. The
+            // stream reader still owns the slot until the session actually exits.
+            repeat {
+                await session.kill()
+                guard agents[agentID]?.state.generation == generation,
+                      agents[agentID]?.tmux?.name == session.name,
+                      (try? await tmux.run(["has-session", "-t", "=" + session.name])) != nil else { break }
+                do { try await Task.sleep(for: .seconds(1)) } catch { break }
+            } while agents[agentID]?.state.generation == generation && agents[agentID]?.tmux?.name == session.name
         } else if status == .cancelled {
             tasks[agentID]?.cancel()
         } else {
@@ -1109,12 +1123,24 @@ public actor DaemonEngine {
         }
         agents[agentID]?.state.pendingSteps = steps
         agents[agentID]?.state.executedSteps = []
-        guard agents[agentID]?.tmux != nil else {
+        guard let agent = agents[agentID], agent.tmux != nil else {
             Log.warn("[\(name(agentID))] startCloseSequence: no tmux session — completing task directly")
             Task { await self.requestCompletion(agentID: agentID, status: .closed) }
             return
         }
+        let timeout = configuration.server.cleanupTimeout
+        let generation = agent.state.generation
+        agents[agentID]?.cleanupTimer = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            await self?.expireCleanup(agentID: agentID, generation: generation)
+        }
         injectNextStep(agentID: agentID)
+    }
+
+    private func expireCleanup(agentID: String, generation: UInt64) async {
+        guard let agent = agents[agentID], agent.state.generation == generation, agent.state.mode == .learning else { return }
+        Log.warn("[\(name(agentID))] Cleanup timed out for task \(agent.state.taskID)")
+        await requestCompletion(agentID: agentID, status: .closed)
     }
 
     private func advanceCloseStep(agentID: String) async {
