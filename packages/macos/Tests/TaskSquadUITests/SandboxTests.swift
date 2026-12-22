@@ -98,7 +98,7 @@ extension SandboxTests {
     /// Keeps the app's guest setup in step with the pinned tsq-sandbox-setup commit.
     func testGuestFollowsSetupRepository() {
         let ids = Set(SandboxDependency.guest.map(\.id))
-        for id in ["GitButler CLI", "GitButler skill", "rtk", "rtk hooks", "sandbox-browser", "tsq.service"] {
+        for id in ["GitButler CLI", "GitButler skill", "Access skills", "rtk", "rtk hooks", "sandbox-browser", "tsq.service"] {
             XCTAssertTrue(ids.contains(id), id)
         }
         let (_, box) = fixture(SandboxFixture())
@@ -128,7 +128,7 @@ extension SandboxTests {
         // Guides from earlier versions lose only their stale sentences.
         XCTAssertTrue(box.setup.contains("sed -i -e 's|`/root/workspace/project` (clone of github.com/your-account/project)|"))
         XCTAssertTrue(box.setup.contains("in Codex there is no hook"))
-        XCTAssertTrue(SandboxDependency.source.hasSuffix("/4d54acd95b7ccd07332906af27775a2d25bd62ba"))
+        XCTAssertTrue(SandboxDependency.source.hasSuffix("/77e852ebc696f7ad6e575ec5b542fab3366a00c6"))
     }
 }
 

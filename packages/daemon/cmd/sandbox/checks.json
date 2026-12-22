@@ -189,6 +189,10 @@
       "name": "Browser skill"
     },
     {
+      "check": "test -f /root/.agents/skills/find-credentials/SKILL.md \u0026\u0026 test -f /root/.agents/skills/missing-access/SKILL.md",
+      "name": "Access skills"
+    },
+    {
       "check": "but --version",
       "name": "GitButler CLI"
     },
@@ -269,7 +273,7 @@
       "name": "tsq-autoupdate.timer"
     },
     {
-      "check": "echo 'dc00b8b07d2482f69cd7fd88640718371a097ba86f835e3cd1e8947dfd9d0e9f  /opt/AGENTS.md' | sha256sum -c -",
+      "check": "echo '862b43365379bfa8f167c482443b91ec0d1624f0b34685b147e55ead8c9777e8  /opt/AGENTS.md' | sha256sum -c -",
       "name": "AGENTS.md"
     },
     {

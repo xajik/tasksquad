@@ -44,7 +44,7 @@ public struct SandboxDependency: Identifiable, Sendable {
             """, "brew install lima", existing: "command -v limactl")
     ]
 
-    public static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/4d54acd95b7ccd07332906af27775a2d25bd62ba"
+    public static let source = "https://raw.githubusercontent.com/xajik/tsq-sandbox-setup/77e852ebc696f7ad6e575ec5b542fab3366a00c6"
     public static let guest: [Self] = {
         var items: [Self] = [
             .init("Ubuntu 24.04", ". /etc/os-release && test \"$ID:$VERSION_ID\" = ubuntu:24.04"),
@@ -89,6 +89,12 @@ public struct SandboxDependency: Identifiable, Sendable {
                 skills add browser-use/browser-harness -g -y
                 mkdir -p /root/.claude/skills
                 ln -sfn /root/.agents/skills/browser-harness /root/.claude/skills/browser-harness
+                """),
+            // Where agents find the owner's credentials (/root/workspace/secrets.env) and how they fix missing access.
+            .init("Access skills", "test -f /root/.agents/skills/find-credentials/SKILL.md && test -f /root/.agents/skills/missing-access/SKILL.md", """
+                skills add xajik/tsq-sandbox-setup --full-depth --skill find-credentials --skill missing-access -g -y </dev/null
+                mkdir -p /root/.claude/skills
+                for skill in find-credentials missing-access; do ln -sfn /root/.agents/skills/$skill /root/.claude/skills/$skill; done
                 """),
             .init("GitButler CLI", "but --version", """
                 export GITBUTLER_NONINTERACTIVE=1
@@ -176,7 +182,7 @@ public struct SandboxDependency: Identifiable, Sendable {
             ("systemd/tsq.service", "5427de4a4f2cb64fd4fd775bd8a0088f1da9b17e49d08abbc9f7c3d08bf29525"),
             ("systemd/tsq-autoupdate.service", "00bfc7699ce2d49727a00903b802f585f0c3d9bf852be575a38c1cf39839aed0"),
             ("systemd/tsq-autoupdate.timer", "f447dc4f6fb1fce537514e4929a6fd10d6c2cde804f18b3bdf633aa149692adb"),
-            ("templates/AGENTS.md", "dc00b8b07d2482f69cd7fd88640718371a097ba86f835e3cd1e8947dfd9d0e9f")
+            ("templates/AGENTS.md", "862b43365379bfa8f167c482443b91ec0d1624f0b34685b147e55ead8c9777e8")
         ] {
             let name = String(path.split(separator: "/").last!)
             let script = path.hasPrefix("scripts/")
