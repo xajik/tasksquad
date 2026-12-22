@@ -26,6 +26,10 @@ struct CustomerTaskDetail: View {
     @FocusState private var replyFocused: Bool
     /// The agent's live status line from its CLI hooks, streamed over the terminal relay.
     @State private var liveLine: PortalLiveStatus.Line?
+    /// Structured agent replies shown as their raw JSON/YAML text (web: "Show raw").
+    @State private var rawMessages: Set<String> = []
+    /// The message whose approval form was swapped for the text reply field.
+    @State private var freeTextFor: String?
     private var shownMessages: [CustomerRecord] { supervisorOnly ? model.messages.filter { $0.text("role") == "supervisor" } : model.messages }
     private var replyDraft: WorkspaceDraftScope { model.workspace.draftScope("reply." + record.id) }
     private var active: Bool { !["done", "failed"].contains(record.status) }
@@ -45,6 +49,14 @@ struct CustomerTaskDetail: View {
     private var graphReply: Bool { graphContext?.canReply == true }
     private var pendingReply: CustomerRecord? {
         model.messages.first { $0.text("role") == "user" && $0.number("scheduled_at") > Date().timeIntervalSince1970 * 1000 && $0.text("sender_id") == model.profile?.id }
+    }
+    /// The newest agent message may ask for approval (`needs_input`); while the task waits
+    /// for input and nothing newer was said, a form replaces the reply field (web: Dashboard approvalRequest).
+    private var approvalRequest: (message: String, request: ApprovalRequest)? {
+        guard record.status == "waiting_input" || graphContext?.canReply == true,
+              let last = model.messages.last, last.text("role") == "agent",
+              let request = ApprovalRequest.extract(from: last.text("body")) else { return nil }
+        return (last.id, request)
     }
     private var permissionOptions: [String] {
         guard let request = model.messages.last(where: { $0.text("type") == "permission_request" && $0.text("interaction_status") == "pending" }),
@@ -149,7 +161,14 @@ struct CustomerTaskDetail: View {
             threadBar
         } else if record.acceptsReply {
             permissionBar
-            composer
+            if let approval = approvalRequest, freeTextFor != approval.message {
+                ApprovalFormView(request: approval.request, maxReplyLength: graphReply ? 3999 : nil) { text in
+                    try await sendApproval(text)
+                } onFreeText: { freeTextFor = approval.message }
+                .transition(.opacity)
+            } else {
+                composer
+            }
         } else if graphContext == nil {
             closedBar
         }
@@ -255,7 +274,7 @@ struct CustomerTaskDetail: View {
             }.buttonStyle(.borderless)
             if message.text("type") == "thinking" || message.text("type") == "tool_use" {
                 DisclosureGroup("Details") { CustomerMarkdown(text: message.text("body")) }.font(Theme.callout)
-            } else { CustomerMarkdown(text: message.text("body")) }
+            } else { messageBody(message) }
             if message.text("interaction_status") == "resolved" {
                 Label("Response: " + message.text("interaction_response"), systemImage: "checkmark.circle").font(Theme.callout).foregroundStyle(Theme.green)
             }
@@ -271,6 +290,19 @@ struct CustomerTaskDetail: View {
         .contextMenu { messageActions(message) }
         .accessibilityElement(children: .contain)
     }
+    /// A wholly JSON/YAML agent reply reads as a headline and rows, with its raw text one click away.
+    @ViewBuilder private func messageBody(_ message: CustomerRecord) -> some View {
+        let body = message.text("body")
+        let formatted = message.text("role") == "agent" ? StructuredBody.format(body) : nil
+        if let formatted, !rawMessages.contains(message.id) { StructuredBodyView(formatted) } else { CustomerMarkdown(text: body) }
+        if formatted != nil {
+            Button(rawMessages.contains(message.id) ? "Show Formatted" : "Show Raw") { toggleRaw(message.id) }
+                .buttonStyle(.link).font(Theme.caption).accessibilityIdentifier("toggle-raw-" + message.id)
+        }
+    }
+    private func toggleRaw(_ id: String) {
+        if rawMessages.contains(id) { rawMessages.remove(id) } else { rawMessages.insert(id) }
+    }
     /// Selecting the current grade again clears it.
     private func gradeIcon(_ symbol: String, label: String, record: CustomerRecord, grade: Double, operation: @escaping (Double?) -> WorkspaceOperation) -> some View {
         let selected = record.value["grade"]?.number == grade
@@ -281,6 +313,9 @@ struct CustomerTaskDetail: View {
     }
     @ViewBuilder private func messageActions(_ message: CustomerRecord) -> some View {
         Button("Copy Message") { copyText(message.text("body")) }
+        if message.text("role") == "agent", StructuredBody.format(message.text("body")) != nil {
+            Button(rawMessages.contains(message.id) ? "Show Formatted" : "Show Raw") { toggleRaw(message.id) }
+        }
         if !message.text("transcript_key").isEmpty {
             Button("View Transcript") {
                 let path = ["tasks", record.id, "messages", message.id, "transcript"]
@@ -388,6 +423,14 @@ struct CustomerTaskDetail: View {
         if await model.perform(.reply(task: record.id, values: body, files: graphReply ? [] : files)) != nil {
             reply = ""; files = []; scheduled = false; await model.refresh()
         }
+    }
+    /// Sends the approval form's YAML answers as a plain reply; errors stay on the form.
+    private func sendApproval(_ text: String) async throws {
+        guard !sending else { return }; sending = true; defer { sending = false }
+        guard await model.perform(.reply(task: record.id, values: ["body": .string(text)], files: [])) != nil else {
+            throw CocoaError(.userCancelled, userInfo: [NSLocalizedDescriptionKey: model.error ?? "Could not send your answers."])
+        }
+        await model.refresh()
     }
     private func triggerSupervisor() async {
         guard let port = Int(supervisorPort), (1024...65535).contains(port) else { model.error = "Enter a valid local hooks port."; return }
