@@ -74,7 +74,8 @@ export async function eligibility(
   const wait = (code: string, message: string): Eligibility => ({ code, message })
   if (a.available_at > now)
     return wait('retry_delay', `Retry available at ${new Date(a.available_at).toISOString()}.`)
-  if (budgets.attempts >= c.policy.attempt_budget && !recovery.includes(a.role))
+  // Reports are bounded by their cadence (30 min at least), not by the run's attempt budget.
+  if (budgets.attempts >= c.policy.attempt_budget && !recovery.includes(a.role) && a.role !== 'report')
     return wait('attempt_budget', `Attempt limit reached (${budgets.attempts} / ${c.policy.attempt_budget}).`)
   if (g.status !== 'running' && !control.includes(a.role))
     return wait(
@@ -175,7 +176,9 @@ export async function eligibility(
       `Planning attempt limit reached (${ctx.planningCount} / ${c.policy.planning_budget}).`
     )
   const primary =
-    effective.role === 'decompose'
+    effective.role === 'report'
+      ? [String(JSON.parse(effective.input).reporter_agent_id ?? '') || c.policy.grader]
+      : effective.role === 'decompose'
       ? [c.policy.decomposer]
       : ['grade', 'project', 'continue', 'reconcile'].includes(effective.role)
         ? [c.policy.grader]

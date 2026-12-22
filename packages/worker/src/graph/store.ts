@@ -12,6 +12,7 @@ import {
   type Role,
   type Rule
 } from './contracts.js'
+import { normalizeReportSettings } from './reports.js'
 
 export const MAINTENANCE_KINDS: readonly string[] = ['cleanup', 'revival', 'decomposition', 'timeout']
 
@@ -309,6 +310,8 @@ export async function create(db: D1Database, teamId: string, ownerId: string, da
   for (const agent of agents)
     if (!(await sql(db, 'SELECT id FROM agents WHERE id=? AND team_id=?', agent, teamId).first()))
       throw new Error('Agents must belong to this project')
+  // Reports are off unless the creator turns them on; the reporting agent defaults to the grader.
+  const reports = await normalizeReportSettings(db, teamId, data.reports, p.grader)
   const now = Date.now(),
     graphId = id()
   const g: Graph = {
@@ -374,6 +377,17 @@ export async function create(db: D1Database, teamId: string, ownerId: string, da
       now
     ),
     sql(db, 'INSERT INTO graph_budgets(graph_id) VALUES(?)', g.id),
+    // A draft never reports; the schedule starts counting from creation and waits until the graph runs.
+    sql(
+      db,
+      'INSERT INTO graph_report_settings(graph_id,enabled,interval_ms,agent_id,next_at,updated_at) VALUES(?,?,?,?,?,?)',
+      g.id,
+      reports.enabled ? 1 : 0,
+      reports.interval_ms,
+      reports.agent_id,
+      reports.enabled ? now + reports.interval_ms : null,
+      now
+    ),
     ...MAINTENANCE_KINDS.map((k) =>
       sql(
         db,

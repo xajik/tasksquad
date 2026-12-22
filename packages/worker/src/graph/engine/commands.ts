@@ -8,6 +8,7 @@ import { accept } from './accept.js'
 import { recoverReview } from './grading.js'
 import { abandonAssignment, dismissStale, failAssignment } from './owner.js'
 import { resolve } from './results.js'
+import { requestReport, saveReportSettings } from '../reports.js'
 import { compactOwnerHistory, continuationRoot, executionResources, restartOwnerHistory } from './shared.js'
 
 export async function run(
@@ -56,6 +57,16 @@ export async function run(
   }
   if (command === 'dismiss') {
     await dismissStale(db, g)
+    return
+  }
+  // Report settings sit outside the versioned policy: they change while the graph runs, with no revision.
+  if (command === 'report_settings') {
+    await commit(db, g, 'report_settings', null, {}, await saveReportSettings(db, g, body.reports ?? body))
+    return
+  }
+  if (command === 'report_now') {
+    // The coordinator runs maintenance right after every command, which queues the report.
+    await requestReport(db, g)
     return
   }
   if (command === 'retry_review' || command === 'cancel_review') {
@@ -146,7 +157,7 @@ export async function run(
     if (g.status === 'running') throw new Error('Pause before changing configuration')
     const active = await sql(
       db,
-      "SELECT id FROM graph_assignments WHERE graph_id=? AND status IN ('running','pending','review','grading','blocked','reconciling') LIMIT 1",
+      "SELECT id FROM graph_assignments WHERE graph_id=? AND role!='report' AND status IN ('running','pending','review','grading','blocked','reconciling') LIMIT 1",
       g.id
     ).first()
     const p = normalize(body.policy as Partial<Policy>)
@@ -161,6 +172,8 @@ export async function run(
       if (!(await sql(db, 'SELECT id FROM agents WHERE id=? AND team_id=?', a, g.team_id).first()))
         throw new Error('Agent outside project')
     await commit(db, g, 'configured', null, {}, [
+      // A queued report was written for the old configuration; the next due report uses the new one.
+      sql(db, "UPDATE graph_assignments SET status='cancelled',cancel_reason='superseded' WHERE graph_id=? AND role='report' AND status='pending'", g.id),
       sql(
         db,
         'INSERT INTO graph_configs(graph_id,version,policy,success_rule,created_at) VALUES(?,?,?,?,?)',
@@ -318,7 +331,8 @@ export async function run(
   }
   if (command === 'stop') {
     // Closing is permanent: nothing can be resumed, so mark cancellations as final.
-    const ordinary = "('decompose','plan','merge','execute')"
+    // A queued report has nothing left to report on once the graph is closed.
+    const ordinary = "('decompose','plan','merge','execute','report')"
     const unopened = `SELECT t.id FROM graph_attempts t JOIN graph_assignments a ON a.id=t.assignment_id WHERE a.graph_id=? AND a.role IN ${ordinary} AND t.status='pending' AND t.session_id IS NULL`
     ops.push(
       sql(

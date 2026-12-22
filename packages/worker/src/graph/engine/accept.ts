@@ -13,6 +13,7 @@ import { acceptUndo } from './accept/undo.js'
 import { acceptContinue } from './accept/continue.js'
 import { acceptReconcile } from './accept/reconcile.js'
 import type { AcceptCtx } from './accept/context.js'
+import { acceptReport } from '../reports.js'
 
 export async function evidenceStatements(
   db: D1Database,
@@ -134,6 +135,9 @@ export async function accept(
       break
     case 'reconcile':
       await acceptReconcile(x)
+      break
+    case 'report':
+      await acceptReport(x)
       break
   }
   await commit(db, g, 'accepted', r.id, { role: original.role }, ops)

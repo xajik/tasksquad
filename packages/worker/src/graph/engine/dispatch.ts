@@ -3,7 +3,7 @@ import { capContext, MAX_PROMPT_CHARS, type Role } from '../contracts.js'
 import { graphKnowledge } from '../knowledge.js'
 import { dispatchContext, eligibility } from '../eligibility.js'
 import { MaxHeap } from '../heap.js'
-import { isPlanning, isReview } from '../roles.js'
+import { isPlanning, isReadOnly } from '../roles.js'
 import { commit, id, rows, sql, type Assignment, type Graph } from '../store.js'
 import { candidateWeights } from '../weights.js'
 
@@ -99,7 +99,8 @@ export async function dispatch(env: GraphEnv, g: Graph): Promise<void> {
       ),
       sql(
         db,
-        'UPDATE graph_budgets SET attempts=attempts+1,execution_cost=execution_cost+?,recovery_reserved=recovery_reserved+?,allocations=allocations+? WHERE graph_id=?',
+        'UPDATE graph_budgets SET attempts=attempts+?,execution_cost=execution_cost+?,recovery_reserved=recovery_reserved+?,allocations=allocations+? WHERE graph_id=?',
+        a.role === 'report' ? 0 : 1,
         cost,
         recovery,
         a.role === 'execute' ? 1 : 0,
@@ -107,7 +108,7 @@ export async function dispatch(env: GraphEnv, g: Graph): Promise<void> {
       )
     ])
     await bumpInboxVersion(env, agent)
-    budgets.attempts++
+    if (a.role !== 'report') budgets.attempts++
     if (isPlanning(a.role)) context.planningCount++
     budgets.execution_cost += cost
     budgets.recovery_reserved += recovery
@@ -137,7 +138,7 @@ export async function sessionFraming(db: D1Database, g: Graph, a: Assignment, ag
     agentId
   ).first())
   const before =
-    first && !isReview(a.role)
+    first && !isReadOnly(a.role)
       ? `First, before anything else: this is your first step on this graph, so run ${PREPARE_SKILL} (it creates or amends AGENTS.md in the repository root), then continue below.\n\n`
       : ''
   const framing = before + `Path: ${clip((await pathTitles(db, g, a)).join(' › '), 600)}\n\n`

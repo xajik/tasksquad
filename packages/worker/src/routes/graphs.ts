@@ -6,6 +6,7 @@ import { search } from '../graph/search.js'
 import { create, graph, rows, type Data } from '../graph/store.js'
 import { clone } from '../graph/clone.js'
 import { snapshot } from '../graph/snapshot.js'
+import { listReports } from '../graph/reports.js'
 
 export async function handle(
   req: Request,
@@ -41,7 +42,12 @@ export async function handle(
     const g = await graph(env.DB, graphId)
     if (g.team_id !== teamId) return err('not_found', 404)
     if (req.method === 'GET') {
-      if (action === 'search') return json(await search(env, g, new URL(req.url).searchParams.get('q') ?? ''))
+      const params = new URL(req.url).searchParams
+      if (action === 'search') return json(await search(env, g, params.get('q') ?? ''))
+      if (action === 'reports') {
+        const before = Number(params.get('before'))
+        return json(await listReports(env.DB, g.id, Number.isFinite(before) && before > 0 ? before : null, Number(params.get('limit') ?? 20)))
+      }
       return json(await snapshot(env.DB, g, env.ACTION_GRAPH_ENABLED === 'true', true))
     }
     if (req.method !== 'POST') return err('method_not_allowed', 405)

@@ -14,6 +14,7 @@ import { retryDelay } from './engine.js'
 import { hash } from './contracts.js'
 import { planContext } from './engine/shared.js'
 import { abandonStranded } from './engine/owner.js'
+import { reportJob } from './reports.js'
 
 /** What the steps that tried to reach a deactivated node reported (newest first), so a replan builds on
  * the previous run instead of repeating it: execution and recovery results reached through the node's own
@@ -218,7 +219,7 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
       // expiring it would deactivate healthy nodes until the owner unblocks the graph.
       const stalled = await sql(
         db,
-        "SELECT 1 FROM graph_assignments WHERE graph_id=? AND status IN ('blocked','error','reconciling') LIMIT 1",
+        "SELECT 1 FROM graph_assignments WHERE graph_id=? AND role!='report' AND status IN ('blocked','error','reconciling') LIMIT 1",
         g.id
       ).first()
       if (stalled) outcome = 'skipped_stalled'
@@ -247,7 +248,7 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
     if (job.kind === 'revival' && g.status === 'running') {
       const busy = await sql(
         db,
-        "SELECT 1 FROM graph_assignments WHERE graph_id=? AND status IN ('pending','running','review','grading','blocked','continuation','reconciling') LIMIT 1",
+        "SELECT 1 FROM graph_assignments WHERE graph_id=? AND role!='report' AND status IN ('pending','running','review','grading','blocked','continuation','reconciling') LIMIT 1",
         g.id
       ).first()
       if (busy) outcome = 'skipped_busy'
@@ -331,4 +332,6 @@ export async function maintenance(env: Pick<Env, 'DB'>, graphId: string): Promis
     ops.push(record(outcome))
     await commit(db, g, `maintenance_${job.kind}`, null, {}, ops)
   }
+  // Reports have their own cadence and settings (graph_report_settings), outside the maintenance interval.
+  await reportJob(db, await graph(db, g.id), now)
 }

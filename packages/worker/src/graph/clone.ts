@@ -1,5 +1,6 @@
 import { type Graph, type Data, id, sql, rows, graph, configuration, create } from './store.js'
 import { summarize } from './contracts.js'
+import { reportSettings } from './reports.js'
 
 // Clone a closed graph: always the goal, start state, policy and success rule (fresh start);
 // optionally the node/edge structure with plans, resources and tags (no results, evidence or history).
@@ -14,13 +15,19 @@ export async function clone(
   if (src.team_id !== teamId) throw new Error('Graph not found')
   if (src.status !== 'stopped') throw new Error('Only closed graphs can be cloned')
   const c = await configuration(db, src)
+  const reports = await reportSettings(db, sourceId)
+  // The reporting agent may have left the project since; the copy then reports with its grader.
+  const reporter = reports?.agent_id
+    ? await sql(db, 'SELECT id FROM agents WHERE id=? AND team_id=?', reports.agent_id, teamId).first<{ id: string }>()
+    : null
   const g = await create(db, teamId, userId, {
     title: `${src.title} (copy)`.slice(0, 299),
     description: src.description,
     body: src.body,
     start_state: src.start_state,
     policy: c.policy,
-    rule: c.rule
+    rule: c.rule,
+    ...(reports ? { reports: { enabled: !!reports.enabled, interval_ms: reports.interval_ms, agent_id: reporter?.id ?? null } } : {})
   })
   if (!withNodes) return g
   const map = new Map<string, string>()

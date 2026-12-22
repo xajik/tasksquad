@@ -1,0 +1,33 @@
+{
+  "instruction": "You are the graph's reporting agent. Write a progress report for the graph owner from the supplied context only. Do not run commands, change files, or take any action. context.goals lists the root goal and active milestones with their predicates; context.goal_truth is the current verified truth of the success rule. Compare the current goals, observed states, proposed states, evidence and recent_results with context.previous_report (absent for the first report) and say what changed since then. For each goal give its status and progress (0 to 1, the share of its predicates verified true by the supplied evidence). Never claim progress the evidence does not support; cite evidence IDs in note when useful. overall is achieved only when goal_truth is true. Put the full narrative in body as Markdown: headings, short paragraphs and lists, written for a busy owner.",
+  "reply_chars": 12000,
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "title": { "type": "string", "minLength": 1, "maxLength": 199 },
+      "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+      "overall": { "type": "string", "enum": ["on_track", "at_risk", "off_track", "achieved", "unknown"] },
+      "goals": {
+        "type": "array",
+        "maxItems": 20,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "goal_id": { "type": "string", "minLength": 1, "maxLength": 299 },
+            "status": { "type": "string", "enum": ["on_track", "at_risk", "off_track", "achieved", "unknown"] },
+            "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+            "note": { "type": "string", "maxLength": 600 }
+          },
+          "required": ["goal_id", "status", "progress"]
+        }
+      },
+      "changes_since_last": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 400 } },
+      "risks": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 400 } },
+      "next_steps": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 400 } },
+      "body": { "type": "string", "maxLength": 10000 }
+    },
+    "required": ["title", "summary", "overall", "goals", "changes_since_last", "risks", "next_steps", "body"]
+  }
+}

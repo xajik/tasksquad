@@ -5,6 +5,7 @@ import { resolveEvidenceIds } from './accept/review.js'
 import { rebindExecutionReview } from './accept/execute.js'
 import { accept } from './accept.js'
 import { assertPlanActions, planContext, planValidationErrors } from './shared.js'
+import { assertReportGoals } from '../reports.js'
 import { assertContinuationVerified, assertEvidenceResources, assertGoalImpacts, assertPublishableEvidence, assertReconcileRestoration } from './assertions.js'
 
 export async function resolve(
@@ -138,6 +139,7 @@ export async function processResults(db: D1Database, g: Graph, semantic?: Semant
       await assertReconcileRestoration(db, original, parsed as Data)
       await assertContinuationVerified(db, original, parsed as Data)
       assertGoalImpacts(original, parsed as Data)
+      assertReportGoals(original, parsed as Data)
       if (awaitingGrade) {
         const evidence = parsed.evidence as Data[]
         if (new Set(evidence.map((item) => item.id)).size !== evidence.length)
@@ -164,10 +166,16 @@ export async function processResults(db: D1Database, g: Graph, semantic?: Semant
     ])
     if (awaitingGrade) continue
     r.status = 'review'
-    if (c.policy.review !== true) {
+    // A report never changes the graph, so it needs no owner review in any acceptance mode.
+    if (c.policy.review !== true || original.role === 'report') {
       try {
         await accept(db, g, r, [], semantic)
       } catch (e) {
+        // Nobody reviews a report: a failed acceptance goes to repair instead of waiting in review.
+        if (original.role === 'report') {
+          await invalidateResult(db, g, r, a, t, e)
+          continue
+        }
         await commit(db, g, 'acceptance_blocked', r.id, { error: String(e) }, [
           sql(db, 'UPDATE graph_results SET validation_error=? WHERE id=?', String(e), r.id)
         ])

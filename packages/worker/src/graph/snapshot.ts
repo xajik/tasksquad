@@ -4,6 +4,7 @@ import { dispatchContext, eligibility } from './eligibility.js'
 import { candidateWeights } from './weights.js'
 import { MaxHeap } from './heap.js'
 import { extractApprovalRequest } from '../approval.js'
+import { reportSummary } from './reports.js'
 
 /** The interactive view needs only a few input fields (titles and links between assignments); the rest, with the role template, is fetched never. */
 export function slimAssignment(a: Assignment): Data {
@@ -235,6 +236,7 @@ export async function snapshot(db: D1Database, g: Graph, enabled = true, slim = 
       serial_queue: serialQueue,
       reservations: context.used.filter((r) => r.graph_id === g.id)
     },
-    goal_verification: verifyGoal(c.rule, evidence, Date.now())
+    goal_verification: verifyGoal(c.rule, evidence, Date.now()),
+    ...(await reportSummary(db, g.id))
   }
 }

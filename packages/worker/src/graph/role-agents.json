@@ -8,5 +8,6 @@
   "grade": "tsq-graph-grader",
   "project": "tsq-graph-grader",
   "repair": "tsq-graph-agent",
-  "reconcile": "tsq-graph-agent"
+  "reconcile": "tsq-graph-agent",
+  "report": "tsq-graph-grader"
 }
