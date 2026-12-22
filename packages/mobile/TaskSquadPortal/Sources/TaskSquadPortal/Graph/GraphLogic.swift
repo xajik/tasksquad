@@ -69,15 +69,39 @@ public enum GraphKit {
     // MARK: graphDashboard.ts
 
     public enum View: String, CaseIterable, Identifiable, Sendable {
-        case home, candidates, inbox, goals, stale, deactivated, statistics, activity
+        case home, candidates, inbox, goals, stale, deactivated, statistics, reports, activity
         public var id: String { rawValue }
         public var title: String {
             switch self {
             case .home: "Home"; case .candidates: "Candidates"; case .inbox: "Inbox"; case .goals: "Goals & predictions"
-            case .stale: "Stale jobs"; case .deactivated: "Deactivated"; case .statistics: "Statistics"; case .activity: "Activity"
+            case .stale: "Stale jobs"; case .deactivated: "Deactivated"; case .statistics: "Statistics"; case .reports: "Reports"; case .activity: "Activity"
             }
         }
         public init(_ value: String?) { self = value.flatMap(View.init(rawValue:)) ?? .home }
+    }
+    /// "every day", "every 6 hours": the largest unit that shows the cadence as a whole number.
+    public static func cadence(_ ms: Double) -> String {
+        let (n, unit) = ms.truncatingRemainder(dividingBy: 86_400_000) == 0 ? (ms / 86_400_000, "day")
+            : ms.truncatingRemainder(dividingBy: 3_600_000) == 0 ? (ms / 3_600_000, "hour") : (ms / 60_000, "minute")
+        return n == 1 ? "every \(unit)" : "every \(Int(n)) \(unit)s"
+    }
+    /// Human wording for the last scheduled report run (`reportOutcome` in `GraphReports.tsx`).
+    public static func reportOutcome(_ outcome: String?) -> String {
+        switch outcome {
+        case nil: "No report yet"
+        case "queued", "manual_pending": "Report in progress"
+        case "reported": "Report written"
+        case "skipped_unchanged": "No changes since last report"
+        case "skipped_busy": "Skipped: the previous report is still running"
+        case "failed": "The last report failed; the next one runs on schedule"
+        case let other?: other
+        }
+    }
+    public static func reportStatus(_ status: String) -> String {
+        switch status {
+        case "on_track": "On track"; case "at_risk": "At risk"; case "off_track": "Off track"; case "achieved": "Achieved"
+        default: "Unknown"
+        }
     }
     public static func duration(_ ms: Double) -> String {
         let seconds = max(0, Int((ms / 1000).rounded(.down)))

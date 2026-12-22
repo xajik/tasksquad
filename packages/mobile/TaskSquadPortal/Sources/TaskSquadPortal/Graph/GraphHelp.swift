@@ -62,6 +62,12 @@ public enum GraphHelp {
                      examples: ["pending: the review has not run yet", "uncertain: the reviewer was unsure, so it stays unpublished"]),
         "section_canvas": Entry(what: "The action graph. Goals and milestones guide planning. Violet dashed cards show proposed outcomes and solid cards show observations. Select an action edge for its plan or a node for its history. Click a card to inspect it, drag to rearrange, scroll to pan, Ctrl or Command with scroll to zoom.",
                      examples: ["Click a milestone to see its evidence and linked inbox tasks", "Highlighted amber cards need your reply"]),
+        "reports_enabled": Entry(what: "Turn on regular progress reports. A reporting agent reads the goals, observed and proposed states, evidence and recent results, compares them with the previous report and writes a new one. Reports run only while the graph is running, and a due report is skipped when nothing changed. Off by default.",
+                     examples: ["On: a daily summary for stakeholders", "Off: you follow the dashboard yourself"]),
+        "reports_interval": Entry(what: "How often a report is due: at least 30 minutes, at most 90 days. Changing it restarts the schedule and does not need the graph paused.",
+                     examples: ["1 day: a morning digest", "30 minutes: close watch during a launch"]),
+        "reports_agent": Entry(what: "The agent that writes reports. It only reads the graph and never changes the repository. Defaults to the grading agent.",
+                     examples: ["The grading agent", "A cheaper agent kept for summaries"]),
         "section_work": Entry(what: "The work queue and history. Up next lists assignments by urgency (yours first); Activity shows the scheduled jobs (last run, next run, Run now) and the event log.",
                      examples: ["Needs you: a blocked step waiting on a reply", "Activity: dispatched, accepted, rejected events in order"]),
     ]

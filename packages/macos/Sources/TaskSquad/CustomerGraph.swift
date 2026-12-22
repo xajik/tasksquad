@@ -154,6 +154,8 @@ struct CustomerGraph: View {
                     GraphDeactivatedPanel(graph: graph, inspect: inspect)
                 case .statistics:
                     GraphStatisticsPanel(model: model, graphs: graphs, graph: graph, since: since, now: now)
+                case .reports:
+                    GraphReportsPanel(model: model, graphs: graphs, graph: graph)
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -260,6 +262,7 @@ extension GraphKit.View {
         case .stale: "clock"
         case .deactivated: "archivebox"
         case .statistics, .activity: "waveform.path.ecg"
+        case .reports: "doc.text"
         }
     }
 }

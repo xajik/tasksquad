@@ -51,6 +51,12 @@ public extension WorkspaceOperation {
     static func regradeGraphResult(project: String, graph: String, executionResult: String) -> Self {
         graphCommand(project: project, graph: graph, "regrade", ["execution_result_id": .string(executionResult)])
     }
+    /// Report schedule: applies right away, with no pause and no configuration revision.
+    static func graphReportSettings(project: String, graph: String, _ settings: GraphReportSettings) -> Self {
+        graphCommand(project: project, graph: graph, "report_settings", ["reports": settings.json])
+    }
+    /// Writes a report now, even when nothing changed. The graph must be running.
+    static func generateGraphReport(project: String, graph: String) -> Self { graphCommand(project: project, graph: graph, "report_now") }
     static func runGraphMaintenance(project: String, graph: String, kind: String) -> Self {
         graphCommand(project: project, graph: graph, "run_maintenance", ["kind": .string(kind)])
     }

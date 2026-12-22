@@ -175,6 +175,7 @@ struct GraphCreateSheet: View {
                     } label: { GraphFieldLabel(title: "Evidence scope", key: "scope") }
                 }
                 GraphPolicyForm(policy: $form.policy, agents: model.agents)
+                GraphReportForm(settings: $form.reports, agents: model.agents, grader: form.policy.grader)
             }.formStyle(.grouped)
             Divider()
             SheetButtons(error: error) {
@@ -207,6 +208,7 @@ struct GraphCreateSheet: View {
         if let missing { error = "Enter the \(missing.0)."; return }
         if graph.rule.predicates.isEmpty { error = "Add at least one success predicate."; return }
         if graph.policy.grader.isEmpty || graph.policy.decomposer.isEmpty { error = "Choose a decomposition agent and a grading agent."; return }
+        if graph.reports.enabled, let cadence = GraphReportSettings.cadenceError(graph.reports.intervalMs) { error = cadence; return }
         busy = true; error = nil
         Task {
             defer { busy = false }
@@ -264,6 +266,7 @@ struct GraphSettingsSheet: View {
     @ObservedObject var graphs: GraphStore
     @Environment(\.dismiss) private var dismiss
     @State private var policy: GraphPolicy?
+    @State private var reports: GraphReportSettings?
     @State private var confirmClose = false
     @State private var error: String?
 
@@ -283,6 +286,16 @@ struct GraphSettingsSheet: View {
             if current != nil {
                 Form {
                     GraphPolicyForm(policy: Binding(get: { policy ?? current!.policy }, set: { policy = $0 }), agents: model.agents).disabled(!editable)
+                    // Saved on its own: no pause and no configuration revision.
+                    GraphReportForm(settings: Binding(get: { reports ?? current!.reportSettings }, set: { reports = $0 }),
+                                    agents: model.agents, grader: current!.policy.grader).disabled(!editable)
+                    if editable {
+                        Section {
+                            Button("Save Report Settings") { saveReports() }
+                                .disabled(graphs.busy || reports == nil || (reports!.enabled && GraphReportSettings.cadenceError(reports!.intervalMs) != nil))
+                                .accessibilityIdentifier("graph-report-settings-save")
+                        } footer: { Text("Applies right away, even while the graph runs.") }
+                    }
                     if editable {
                         Section {
                             Button("Rebuild Search Index") { Task { if !(await graphs.command(.reindexGraph(project: graphs.project, graph: current!.id))) { error = graphs.error } } }
@@ -312,6 +325,13 @@ struct GraphSettingsSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Closing “\(current?.title ?? "")” is permanent. Work will stop and this graph cannot be reopened. You can clone it later to start a new graph.")
+        }
+    }
+    private func saveReports() {
+        guard let current, let next = reports else { return }
+        Task {
+            if await graphs.command(.graphReportSettings(project: graphs.project, graph: current.id, next)) { reports = nil }
+            else { error = graphs.error }
         }
     }
     private func save() {

@@ -70,6 +70,15 @@ import Foundation
         return true
     }
 
+    /// One page of reports, newest first; `before` is the previous page's last `createdAt`.
+    public func reports(before: Double? = nil, limit: Int = 20) async throws -> (reports: [GraphReport], hasMore: Bool) {
+        guard let graph = graphID, !project.isEmpty else { return ([], false) }
+        var query = ["limit": String(limit)]
+        if let before { query["before"] = String(Int64(before)) }
+        let value = try await workspace.api.request(WorkspaceOperation.graphsPath(project: project) + [graph, "reports"], query: query)
+        return (value.list("reports").map(GraphReport.init), value.flag("has_more"))
+    }
+
     private func scheduleSearch() {
         searchTask?.cancel()
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -365,6 +365,54 @@ public struct GraphBudgets: Equatable, Sendable {
     }
 }
 
+/// A graph's report schedule (`GraphReportSettings` in `portal/src/lib/graph.ts`). Kept outside the
+/// versioned policy, so it changes while the graph runs.
+public struct GraphReportSettings: Equatable, Sendable {
+    public static let minMs: Double = 30 * 60_000
+    public static let maxMs: Double = 90 * 86_400_000
+    public static let defaultMs: Double = 86_400_000
+    public var enabled = false
+    public var intervalMs = GraphReportSettings.defaultMs
+    public var agentID: String?
+    public var nextAt, lastRunAt: Double?
+    public var lastOutcome: String?
+    public init() {}
+    public init(_ json: JSONValue) {
+        enabled = json.flag("enabled"); intervalMs = json.double("interval_ms", Self.defaultMs); agentID = json.optionalText("agent_id")
+        nextAt = json.optionalDouble("next_at"); lastRunAt = json.optionalDouble("last_run_at"); lastOutcome = json.optionalText("last_outcome")
+    }
+    /// What the client sends: the schedule fields only.
+    public var json: JSONValue {
+        .object(["enabled": .bool(enabled), "interval_ms": .number(intervalMs), "agent_id": agentID.map(JSONValue.string) ?? .null])
+    }
+    /// Nil when the cadence is within 30 minutes and 90 days.
+    public static func cadenceError(_ ms: Double) -> String? {
+        ms.isFinite && ms >= minMs && ms <= maxMs ? nil : "Choose a cadence between 30 minutes and 90 days."
+    }
+}
+
+/// One progress report (`GET /teams/:team/graphs/:graph/reports`).
+public struct GraphReport: Equatable, Identifiable, Sendable {
+    public struct Goal: Equatable, Identifiable, Sendable {
+        public var goalID, status: String, progress: Double, note: String?
+        public var id: String { goalID }
+        init(_ json: JSONValue) { goalID = json.text("goal_id"); status = json.text("status", "unknown"); progress = json.double("progress"); note = json.optionalText("note") }
+    }
+    public var id, overall, title, summary, body: String
+    public var agentID, previousID: String?
+    public var goals: [Goal]
+    public var changes, risks, nextSteps: [String]
+    public var periodStart: Double?
+    public var createdAt: Double
+    public init(_ json: JSONValue) {
+        id = json.text("id"); overall = json.text("overall", "unknown"); title = json.text("title"); summary = json.text("summary"); body = json.text("body")
+        agentID = json.optionalText("agent_id"); previousID = json.optionalText("previous_id")
+        goals = json.list("goals").map(Goal.init)
+        changes = json.strings("changes_since_last"); risks = json.strings("risks"); nextSteps = json.strings("next_steps")
+        periodStart = json.optionalDouble("period_start"); createdAt = json.double("created_at")
+    }
+}
+
 /// One graph with everything the dashboard shows (`GET /teams/:team/graphs/:graph`).
 public struct GraphSnapshot: Equatable, Identifiable, Sendable {
     public var id, title, description, body, startState, status: String
@@ -391,6 +439,10 @@ public struct GraphSnapshot: Equatable, Identifiable, Sendable {
     public var goalVerification: String
     public var budgets: GraphBudgets
     public var grading: [GraphGrading]
+    /// Report schedule and counts; report bodies are fetched separately.
+    public var reportSettings: GraphReportSettings
+    public var reportCount: Double
+    public var latestReportAt: Double?
 
     public init(_ json: JSONValue) {
         id = json.text("id"); title = json.text("title"); description = json.text("description"); body = json.text("body")
@@ -416,6 +468,8 @@ public struct GraphSnapshot: Equatable, Identifiable, Sendable {
         goalVerification = json["goal_verification"]?.string ?? json["goal_verification"]?.bool.map { $0 ? "true" : "false" } ?? "unknown"
         budgets = GraphBudgets(json["budgets"] ?? .object([:]))
         grading = json.list("grading").map(GraphGrading.init)
+        reportSettings = json["report_settings"].map(GraphReportSettings.init) ?? GraphReportSettings()
+        reportCount = json.double("report_count"); latestReportAt = json.optionalDouble("latest_report_at")
     }
 }
 
@@ -449,6 +503,8 @@ public struct NewGraph: Equatable, Sendable {
     public var title = "", description = "", body = "", startState = ""
     public var policy = GraphPolicy.default
     public var rule = GraphRule()
+    /// Off unless the creator turns reports on.
+    public var reports = GraphReportSettings()
     public init() {}
     /// Predicates are typed one per line; blank lines are dropped.
     public static func predicates(_ text: String) -> [String] {
@@ -456,6 +512,6 @@ public struct NewGraph: Equatable, Sendable {
     }
     public var json: JSONValue {
         .object(["title": .string(title), "description": .string(description), "body": .string(body),
-                 "start_state": .string(startState), "policy": policy.json, "rule": rule.json])
+                 "start_state": .string(startState), "policy": policy.json, "rule": rule.json, "reports": reports.json])
     }
 }
