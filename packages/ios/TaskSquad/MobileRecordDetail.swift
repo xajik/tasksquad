@@ -68,7 +68,7 @@ struct MobileRecordDetail: View {
             guard phase == .active, isActive else { return }
             actions.refreshDetail = { await refresh() }
             // The shell polls only the visible route; this polls the open record.
-            await model.poll(refreshWorkspace: false) { await refresh() }
+            await model.poll(refreshWorkspace: false, onTick: { await refresh() }, live: { record.map { WorkspacePolicy.isLive($0, section: model.section) } ?? false })
         }
         .sheet(isPresented: Binding(get: { transcript != nil }, set: { if !$0 { transcript = nil } })) {
             NavigationStack {

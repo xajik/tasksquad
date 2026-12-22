@@ -205,11 +205,15 @@ extension WorkspaceSection {
         guard selectionKey == key, !Task.isCancelled else { return }
         await workspaceDidRefresh()
     }
+    func setForeground(_ foreground: Bool) { if workspace?.foreground != foreground { workspace?.foreground = foreground } }
     /// Drives the visible window from the shared poller: workspace first, then
     /// the selected record, then inbox notifications from the same response.
     func poll() async {
         guard profile != nil else { return }
-        await workspace.poll { [weak self] in await self?.workspaceDidRefresh() }
+        await workspace.poll(onTick: { [weak self] in await self?.workspaceDidRefresh() }, live: { [weak self] in
+            guard let self, let detail = self.detailStore.detail else { return false }
+            return WorkspacePolicy.isLive(detail, section: self.section)
+        })
     }
     private func workspaceDidRefresh() async {
         if section == .inbox, workspace.refreshedAt != nil { notifyTransitions(records) }
@@ -266,7 +270,7 @@ extension WorkspaceSection {
             while !Task.isCancelled {
                 await self?.refreshNotificationSnapshot()
                 guard let self else { return }
-                do { try await Task.sleep(for: .seconds(WorkspacePolicy.pollInterval(isPro: self.isPro))) } catch { return }
+                do { try await Task.sleep(for: .seconds(self.workspace.pollDelay)) } catch { return }
             }
         }
     }

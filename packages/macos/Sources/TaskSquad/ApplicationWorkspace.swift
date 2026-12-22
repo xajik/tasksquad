@@ -62,6 +62,10 @@ struct MainWindow: View {
             customer.active = true
         }
         .onDisappear { customer.active = false }
+        // A background app polls slowly; coming back to the front refreshes at once.
+        .onAppear { customer.setForeground(NSApp.isActive) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in customer.setForeground(true) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in customer.setForeground(false) }
         .onChange(of: customer.section) { _, value in UserDefaults.standard.set(value.rawValue, forKey: Self.selectionKey) }
         // Restoring the session and polling belong to the window, not to whichever
         // screen is showing: the content switches from sign-in to the workspace

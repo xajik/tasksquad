@@ -28,6 +28,17 @@ import Combine
     @Published public private(set) var hasMore = false
     @Published public private(set) var rollups: [CustomerRecord] = []
     public let api: CustomerAPI
+    /// Set by the platform: false while the app is not frontmost, which slows polling.
+    public var foreground = true { didSet { if foreground, !oldValue { noteActivity(); wakePoller() } } }
+    /// Last time the user acted, data changed or live work was seen; drives poll backoff.
+    private var lastActivity = Date()
+    private var pollWake = 0
+    private var agentsFetchedAt: Date?
+    public var pollDelay: Double { WorkspacePolicy.pollDelay(isPro: isPro, idle: Date().timeIntervalSince(lastActivity), foreground: foreground) }
+    /// Polls at the plan's full rate again, from the next tick.
+    public func noteActivity() { lastActivity = Date() }
+    /// Ends the current poll wait now, e.g. when the app comes back to the front.
+    public func wakePoller() { pollWake &+= 1 }
     private let preferences: UserDefaults?
     private var projectPreferenceKey: String? { profile.map { "mobile.project.\(api.baseURL.absoluteString).\($0.id)" } }
     private var generation = UUID()
@@ -69,8 +80,8 @@ import Combine
     public func agentName(_ id: String) -> String { agents.first { $0.id == id }?.title ?? id }
     public var canCreate: Bool { WorkspacePolicy.canCreate(section: section, project: projectID, role: currentProject?.text("role") ?? "", isPro: isPro, agents: agents, records: records) }
     private func invalidateQuery() { generation = UUID(); refreshID = UUID(); records = []; rollups = []; hasMore = false; loading = false; refreshedAt = nil }
-    public func resetAccount() { accountGeneration = UUID(); generation = UUID(); refreshID = UUID(); profile = nil; projects = []; projectID = ""; agents = []; reset() }
-    private func reset() { hasMore = false; loading = false; memoryTag = ""; refreshID = UUID(); generation = UUID(); records = []; rollups = []; search = ""; status = "all"; origin = "all"; error = nil; refreshedAt = nil }
+    public func resetAccount() { agentsFetchedAt = nil; accountGeneration = UUID(); generation = UUID(); refreshID = UUID(); profile = nil; projects = []; projectID = ""; agents = []; reset() }
+    private func reset() { lastActivity = Date(); hasMore = false; loading = false; memoryTag = ""; refreshID = UUID(); generation = UUID(); records = []; rollups = []; search = ""; status = "all"; origin = "all"; error = nil; refreshedAt = nil }
     public func path(_ section: WorkspaceSection, id: String? = nil, project: String? = nil) -> [String] {
         WorkspacePolicy.path(section, id: id, project: project ?? projectID)
     }
@@ -97,15 +108,16 @@ import Combine
     public func refresh(loadMore: Bool = false, coalesce: Bool = false) async {
         if coalesce, !loadMore {
             if let running = pollRefresh, running.key == context { await running.task.value; return }
-            let key = context, task = Task { await self.load(loadMore: false) }
+            let key = context, task = Task { await self.load(loadMore: false, fromPoll: true) }
             pollRefresh = (key, task)
             await task.value
             if pollRefresh?.key == key { pollRefresh = nil }
             return
         }
+        noteActivity()
         await load(loadMore: loadMore)
     }
-    private func load(loadMore: Bool) async {
+    private func load(loadMore: Bool, fromPoll: Bool = false) async {
         guard !projectID.isEmpty else { return }
         let key = context, team = projectID, section = section, requestID = UUID(), loadedCount = records.count
         refreshID = requestID
@@ -114,7 +126,9 @@ import Combine
         if loading != records.isEmpty { loading = records.isEmpty }
         defer { if refreshID == requestID, loading { loading = false } }
         do {
-            async let agents = api.request(["teams", team, "agents"])
+            let agentsStale = agentsFetchedAt.map { Date().timeIntervalSince($0) >= WorkspacePolicy.agentsRefreshInterval } ?? true
+            let needAgents = !fromPoll || section == .agents || agents.isEmpty || agentsStale
+            async let agentsRequest: JSONValue? = needAgents ? api.request(["teams", team, "agents"]) : nil
             var query: [String: String] = [:]
             if [.inbox, .supervisor, .portals].contains(section) { query["team_id"] = team }
             if section == .memory, memoryCategory != "all" { query["category"] = memoryCategory }
@@ -143,12 +157,17 @@ import Combine
                     return max(lhs.number("last_supervisor_at"), lhs.number("created_at")) > max(rhs.number("last_supervisor_at"), rhs.number("created_at"))
                 }
             }
-            let agentResponse = try await agents
+            let agentResponse = try await agentsRequest
             guard key == context, refreshID == requestID, !Task.isCancelled else { return }
             // A poll that finds nothing new must not publish: every publish redraws
             // the window, its toolbar included, so assign only what changed.
-            let nextAgents = CustomerRecord(agentResponse).records("agents")
-            if self.agents != nextAgents { self.agents = nextAgents }
+            if let agentResponse {
+                agentsFetchedAt = Date()
+                let nextAgents = CustomerRecord(agentResponse).records("agents")
+                if self.agents != nextAgents { self.agents = nextAgents; noteActivity() }
+            }
+            if !loadMore, records != values { noteActivity() }
+            if values.contains(where: { WorkspacePolicy.isLive($0, section: section) }) { noteActivity() }
             if loadMore {
                 var seen = Set(records.map(\.id))
                 records += values.filter { seen.insert($0.id).inserted }
@@ -174,19 +193,33 @@ import Combine
         do {
             let result = try await api.request(path, method: method, body: method == "DELETE" ? nil : .object(body), files: files)
             guard scope == mutationScope else { return nil }
+            noteActivity()
             error = nil; return result
         } catch { if scope == mutationScope { handle(error) }; return nil }
     }
-    /// The single polling driver for both apps (2 s Pro, 5 s otherwise). The
-    /// caller's lifecycle task owns cancellation; there is no detached timer.
-    /// `onTick` chains dependent work such as the open record's detail; pass
-    /// `refreshWorkspace: false` when only that dependent work should run.
-    public func poll(refreshWorkspace: Bool = true, onTick: (@MainActor () async -> Void)? = nil) async {
+    /// The single polling driver for both apps. The caller's lifecycle task owns
+    /// cancellation; there is no detached timer. `onTick` chains dependent work
+    /// such as the open record's detail; pass `refreshWorkspace: false` when only
+    /// that dependent work should run. `live` reports work in progress that the
+    /// workspace records do not show (an open record's own status). The wait
+    /// between ticks follows `WorkspacePolicy.pollDelay`.
+    public func poll(refreshWorkspace: Bool = true, onTick: (@MainActor () async -> Void)? = nil, live: (@MainActor () -> Bool)? = nil) async {
         while !Task.isCancelled {
             if refreshWorkspace { await refresh(coalesce: true) }
             if !Task.isCancelled { await onTick?() }
-            do { try await Task.sleep(for: .seconds(WorkspacePolicy.pollInterval(isPro: isPro))) } catch { return }
+            if live?() == true { noteActivity() }
+            guard await waitForNextPoll() else { return }
         }
+    }
+    /// Sleeps for `pollDelay` in short steps so `wakePoller()` can end the wait.
+    /// Returns false when the task was cancelled.
+    private func waitForNextPoll() async -> Bool {
+        let start = Date(), delay = pollDelay, wake = pollWake
+        while Date().timeIntervalSince(start) < delay {
+            if pollWake != wake { return true }
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return false }
+        }
+        return true
     }
     @discardableResult public func perform(_ operation: WorkspaceOperation) async -> JSONValue? {
         await mutate(operation.path, method: operation.method, body: operation.body, files: operation.files)

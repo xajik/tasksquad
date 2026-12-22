@@ -7,6 +7,29 @@ public enum WorkspacePolicy {
         return root + (id.map { [$0] } ?? [])
     }
     public static func pollInterval(isPro: Bool) -> Double { isPro ? 2 : 5 }
+    /// Seconds until the next poll. The plan's interval applies only while the
+    /// app is in front and something is happening (live work, or data that
+    /// changed in the last 30 s); a quiet workspace slows to 10 s, then after
+    /// five minutes to 30 s, and a background app polls every 20 s, enough for
+    /// status notifications. One open Mac window at a flat 2 s was most of the
+    /// API's traffic.
+    public static func pollDelay(isPro: Bool, idle: TimeInterval, foreground: Bool) -> Double {
+        let base = pollInterval(isPro: isPro)
+        guard foreground else { return max(base, 20) }
+        if idle < 30 { return base }
+        return idle < 300 ? max(base, 10) : 30
+    }
+    /// Agents change rarely; outside the Agents section a poll refetches them at most this often.
+    public static let agentsRefreshInterval: TimeInterval = 30
+    /// Work in progress whose updates the user is waiting for.
+    public static func isLive(_ record: CustomerRecord, section: WorkspaceSection) -> Bool {
+        switch section {
+        case .inbox, .supervisor: return ["pending", "running", "waiting_input", "wrapping_up"].contains(record.status)
+        case .portals: return PortalLifecycle.isLive(record.status)
+        case .graphs: return record.status == "running"
+        default: return false
+        }
+    }
     public static func canManage(role: String) -> Bool { ["owner", "maintainer"].contains(role) }
     public static func eligible(_ agent: CustomerRecord) -> Bool { !agent.flag("paused") && ["active", "idle"].contains(agent.status) }
     /// Portals open on any online agent, paused or not, as on the web.
