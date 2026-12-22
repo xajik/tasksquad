@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { buildApprovalResponse, extractApprovalRequest, parseStructured, validateAnswers } from './approval'
@@ -34,6 +35,10 @@ describe('approval flow', () => {
       approval_response: { title: 'Approve interview plan', answers: { market: 'us', channels: ['x', 'reddit'], notes: 'ok: fine' } }
     })
     expect(parse(buildApprovalResponse(request, { market: 'uk', channels: [] })).approval_response.answers).toEqual({ market: 'uk' })
+  })
+  it('reads the approval_response the iOS and macOS apps send', () => {
+    const golden = readFileSync(new URL('../../../mobile/TaskSquadPortal/Tests/TaskSquadPortalTests/Fixtures/approval-response-golden.yaml', import.meta.url), 'utf8')
+    expect(parse(golden)).toEqual(parse(buildApprovalResponse(extractApprovalRequest(body)!, { market: 'us', channels: ['x', 'reddit'], notes: 'ok: fine' })))
   })
   it('checks the formatted graph reply limit before submission without losing answers', () => {
     const request = { title: 'Details', fields: [

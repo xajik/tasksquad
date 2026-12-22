@@ -1,0 +1,8 @@
+approval_response:
+  title: "Approve interview plan"
+  answers:
+    market: "us"
+    channels:
+      - "x"
+      - "reddit"
+    notes: "ok: fine"
