@@ -18,6 +18,10 @@ struct MobileRecordDetail: View {
     @State private var error: String?
     @State private var sentRevision = 0
     @State private var transcript: String?
+    /// Structured agent replies shown as their raw JSON/YAML text (web: "Show raw").
+    @State private var rawMessages: Set<String> = []
+    /// The message whose approval form was swapped for the text reply field.
+    @State private var freeTextFor: String?
     private var record: CustomerRecord? { detail ?? model.records.first { $0.id == id } }
     private var taskSection: Bool { [.inbox, .supervisor].contains(model.section) }
     private var live: Bool { PortalLifecycle.isLive(record?.status ?? "") }
@@ -35,7 +39,7 @@ struct MobileRecordDetail: View {
                     }
                     if taskSection, let record {
                         if record.acceptsReply {
-                            VStack(spacing: 8) { permissionBar; replyComposer }.tsqGlassContainer(spacing: 8)
+                            VStack(spacing: 8) { permissionBar; replyArea(record) }.tsqGlassContainer(spacing: 8)
                         } else if GraphInboxContext(record.value["graph"]) == nil { closedBar(record) }
                     }
                 }
@@ -147,6 +151,46 @@ struct MobileRecordDetail: View {
         .padding(.horizontal, 8).frame(maxWidth: 720).frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain).accessibilityIdentifier("reply-closed")
     }
+    /// A wholly JSON/YAML agent reply reads as a headline and rows, with its raw text one tap away.
+    @ViewBuilder private func messageBody(_ message: CustomerRecord) -> some View {
+        let body = message.text("body")
+        let formatted = message.text("role") == "agent" ? StructuredBody.format(body) : nil
+        Group {
+            if let formatted, !rawMessages.contains(message.id) { StructuredBodyView(formatted) }
+            else { MarkdownContent(body, copy: { UIPasteboard.general.string = $0 }) }
+        }.accessibilityIdentifier("message-" + message.id)
+        if formatted != nil {
+            Button(rawMessages.contains(message.id) ? "Show Formatted" : "Show Raw") { toggleRaw(message.id) }
+                .buttonStyle(.borderless).font(.caption).accessibilityIdentifier("toggle-raw-" + message.id)
+        }
+    }
+    private func toggleRaw(_ id: String) {
+        if rawMessages.contains(id) { rawMessages.remove(id) } else { rawMessages.insert(id) }
+    }
+    /// The newest agent message may ask for approval (`needs_input`); while the task waits
+    /// for input and nothing newer was said, a form replaces the reply field (web: Dashboard approvalRequest).
+    @ViewBuilder private func replyArea(_ record: CustomerRecord) -> some View {
+        let graph = GraphInboxContext(record.value["graph"])
+        if record.status == "waiting_input" || graph?.canReply == true,
+           let last = messages.last, last.text("role") == "agent", freeTextFor != last.id,
+           let request = ApprovalRequest.extract(from: last.text("body")) {
+            let context = model.context
+            ApprovalFormView(request: request, maxReplyLength: graph?.canReply == true ? 3999 : nil) { text in
+                guard context == model.context else { throw MobileApprovalError("The project changed. Your answers were not sent.") }
+                guard await model.perform(.reply(task: id, values: ["body": .string(text)], files: [])) != nil else {
+                    let message = model.error ?? "Your answers could not be sent."
+                    model.error = nil // The form owns this request's error.
+                    throw MobileApprovalError(message)
+                }
+                await refresh()
+                sentRevision += 1
+            } onFreeText: { freeTextFor = last.id }
+            .padding(.horizontal, 8).frame(maxWidth: 720).frame(maxWidth: .infinity)
+            .id(model.context + ":" + last.id)
+        } else {
+            replyComposer
+        }
+    }
     private var replyComposer: some View {
         let context = model.context
         return MobileReplyComposer(model: model, taskID: id) { body, files in
@@ -210,7 +254,7 @@ struct MobileRecordDetail: View {
                                 .textSelection(.enabled).accessibilityIdentifier("message-" + message.id)
                         }
                     } else {
-                        MarkdownContent(message.text("body"), copy: { UIPasteboard.general.string = $0 }).accessibilityIdentifier("message-" + message.id)
+                        messageBody(message)
                     }
                     if message.number("scheduled_at") > Date().timeIntervalSince1970*1000 { Label("Scheduled reply", systemImage: "clock").font(.caption).foregroundStyle(MobileTheme.warning) }
                     if message.text("interaction_status") == "resolved" {
@@ -222,6 +266,9 @@ struct MobileRecordDetail: View {
                 .listRowBackground(message.text("role") == "user" ? MobileTheme.tint.opacity(0.08) : nil)
                 .contextMenu {
                     Button("Copy Message", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text("body") }
+                    if message.text("role") == "agent", StructuredBody.format(message.text("body")) != nil {
+                        Button(rawMessages.contains(message.id) ? "Show Formatted" : "Show Raw", systemImage: "curlybraces") { toggleRaw(message.id) }
+                    }
                     if !message.text("transcript_key").isEmpty { Button("View Transcript", systemImage: "text.alignleft") { loadTranscript(message) } }
                     if message.text("role") == "agent" {
                         let grade = message.value["grade"]?.number
@@ -339,4 +386,9 @@ private struct MobileImagePreview: View {
                 }
         }
     }
+}
+
+private struct MobileApprovalError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
 }

@@ -74,6 +74,9 @@ behavioral reference through existing Worker contracts. No Worker or DB changes.
 - [x] macOS UI (`CustomerGraph*.swift`): list, create, clone, settings, close, run/pause, canvas and inspector, all eight tabs, and the graph panel and reply rules in inbox tasks
 - [ ] iOS UI. Until then `WorkspaceSection.mobileUnsupported` hides the Graph section on iOS.
 
+### Structured replies and approval forms
+- [x] `StructuredBody.swift` ports the web's `lib/formatBody.ts` and `lib/approval.ts` on Yams: JSON/YAML agent replies show as a headline and rows (`StructuredBodyView`), with Show Raw. A `needs_input` request in the newest agent message replaces the reply field with `ApprovalFormView`, which sends a YAML `approval_response`. Wired into macOS `CustomerTaskDetail` and iOS `MobileRecordDetail`. `portal/src/lib/approval.test.ts` parses the Swift golden `Tests/TaskSquadPortalTests/Fixtures/approval-response-golden.yaml`, so change both together.
+
 ### E. Remove compatibility layers
 - [x] `PortalAPI` deleted. `CustomerAPI` (in `CustomerSession.swift`) provides `terminalSession`, the PKCE exchange and token revocation, and both terminals use it. `PortalTerminalSession`'s auth-stop now recognizes `CustomerAPIError`; macOS tickets never matched the old `PortalAPIError` check.
 - [ ] Drop the `Theme`/`MobileTheme` typealiases (optional, mechanical; `MobilePrimaryButtonStyle` is gone)
