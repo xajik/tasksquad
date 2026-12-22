@@ -4,7 +4,7 @@ description: Choose agents and decide how Graph accepts results.
 order: 8
 ---
 
-The decomposition agent proposes milestones. Execution agents handle planning, merge review, actions and undo. The grader handles grading, projection, continuation and reconciliation. Graph can try an eligible fallback agent. The configured grader cannot execute actions.
+The decomposition agent proposes milestones. Execution agents handle planning, merge review, actions and undo. The grader handles grading, projection, continuation and reconciliation. Graph can try an eligible fallback agent. One agent can execute actions and grade its own work. We recommend a separate grader for independent review.
 
 ## Result acceptance
 

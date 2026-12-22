@@ -73,9 +73,13 @@ export function PolicyFields({
         {agentSelect('grader', 'Grading agent')}
         {agentSelect('fallback', 'Fallback agent')}
       </div>
+      {value.grader && (value.agents.includes(value.grader) || value.fallback === value.grader) && (
+        <p role="status" className="text-xs text-amber-800 dark:text-amber-300">
+          This agent may grade its own work. We recommend choosing a separate grading agent for an independent review.
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">
-        Execution needs an agent separate from the grader. Existing local agents remain trusted with machine
-        access.
+        Existing local agents remain trusted with machine access.
       </p>
       <div className="grid sm:grid-cols-2 gap-4">
         <Label className="grid min-w-0 gap-2">

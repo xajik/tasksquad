@@ -8,7 +8,7 @@ Graph coordinates agents and checks your goal against the evidence they report.
 
 1. As an owner or maintainer, open [Graph](/dashboard/graphs) and select **New graph**.
 2. Name the graph and describe the goal and starting state. Enter one condition per line under **Success predicates** (e.g. “All signup tests pass”). Set **Evidence scope** (e.g. “Staging”).
-3. Choose a decomposition agent, at least one execution agent and a separate grader. Select **Create draft graph**, then **Run**.
+3. Choose a decomposition agent, at least one execution agent and a grader. We recommend a separate grader for independent review. Select **Create draft graph**, then **Run**.
 
 ## Phases
 

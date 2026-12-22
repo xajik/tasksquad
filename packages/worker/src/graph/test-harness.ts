@@ -80,8 +80,8 @@ export async function deliver(graphId: string, agent: string, raw: string, befor
   return { session, attempt: attempt! }
 }
 
-export async function preparedExecution(review: Policy['review'] = false) {
-  const f = await fixture(review, true)
+export async function preparedExecution(review: Policy['review'] = false, separateGrader = true) {
+  const f = await fixture(review, separateGrader)
   await resource(db, f.g.id, { title: 'Source', description: 'Short description.', body: 'Baseline', visibility: 'execution' })
   const g = await graph(db, f.g.id)
   const source = (

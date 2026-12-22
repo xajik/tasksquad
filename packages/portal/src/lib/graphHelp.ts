@@ -43,7 +43,7 @@ export const graphHelp = {
     examples: ['Production · all users · last 30 days', 'Staging · new signups · week of 1 Dec']
   },
   agents: {
-    what: 'Agents allowed to carry out actions. Tick the ones that may work in this graph. They must be separate from the grading agent, so the same agent never checks its own work.',
+    what: 'Agents allowed to carry out actions. Tick the ones that may work in this graph. We recommend a separate grading agent to avoid self-review.',
     examples: ['Tick ClaudeCode and OpenCode to run two actions at once', 'Tick only one agent for a careful, serial run']
   },
   decomposer: {
@@ -51,7 +51,7 @@ export const graphHelp = {
     examples: ['A reasoning-strong agent such as ClaudeCode', 'A cheap agent when goals are small and well defined']
   },
   grader: {
-    what: 'The agent that independently scores executed results against the goal. It must differ from the execution agents.',
+    what: 'The agent that scores results against the goal. Choose a separate agent for independent review.',
     examples: ['Antigravity grading work done by ClaudeCode', 'A second Pi agent dedicated to grading']
   },
   fallback: {

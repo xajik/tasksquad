@@ -539,9 +539,10 @@ describe('graph execution workflow', () => {
   })
 
   it.each([0.8, 0.5, 0.499, null])('decides execution acceptance from local quality %s before publishing evidence', async (score) => {
-    const { g, agent, grader, ref, assignmentId } = await preparedExecution('quality_50')
-    // Also exercise a repaired execution and evidence labels reused by other graphs.
+    const { g, agent, grader, ref, assignmentId } = await preparedExecution('quality_50', score !== 0.5)
+    // At the threshold, one agent must be able to execute, repair and grade its own work.
     if (score === 0.5) {
+      expect(grader).toBe(agent)
       await deliver(g.id, agent, 'invalid')
       await tick(env(), g.id)
     }

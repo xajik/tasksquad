@@ -182,20 +182,16 @@ export async function eligibility(
         : c.policy.agents
   let missingCapability = false
   const why: string[] = []
-  for (const candidate of new Set([...primary, ...(c.policy.fallback ? [c.policy.fallback] : [])])) {
+  // Prefer independent review when possible, but allow a single agent to do both jobs.
+  const candidates = [...new Set([...primary, ...(c.policy.fallback ? [c.policy.fallback] : [])])]
+  const overlaps = (id: string) => resultAgents.includes(id) || (effective.role === 'execute' && id === c.policy.grader)
+  candidates.sort((left, right) => Number(overlaps(left)) - Number(overlaps(right)))
+  for (const candidate of candidates) {
     const taken = used.find((r) => r.agent_id === candidate)
     const parallel = await sql(db, `SELECT max_parallel_tasks AS limit_tasks FROM agents
       WHERE id=? AND team_id=? AND parallel_capable=1 AND max_parallel_tasks!=1`, candidate,g.team_id).first<{ limit_tasks: number }>()
     if (taken && (!parallel || (parallel.limit_tasks > 0 && used.filter(r => r.agent_id === candidate).length >= parallel.limit_tasks))) {
       why.push(`${candidate}: reserved by a ${taken.kind} (graph ${taken.graph_id})`)
-      continue
-    }
-    if (resultAgents.includes(candidate)) {
-      why.push(`${candidate}: produced the result awaiting a quality grade`)
-      continue
-    }
-    if ((a.role === 'execute' || (c.policy.review === 'quality_50' && effective.role === 'execute')) && candidate === c.policy.grader) {
-      why.push(`${candidate}: is the grader, executor must be independent`)
       continue
     }
     const ready = parallel ? await sql(db, `SELECT 1 FROM agents a WHERE a.id=? AND a.paused=0 AND a.status IN ('idle','running','wrapping_up','waiting_input')
@@ -256,5 +252,5 @@ export async function eligibility(
   const detail = why.length ? ` (${why.join('; ')})` : ''
   return missingCapability
     ? wait('capability', `Waiting for an agent heartbeat with graph execution capabilities${detail}.`)
-    : wait('agent', `Waiting for an available eligible agent; the executor and grader must be independent${detail}.`)
+    : wait('agent', `Waiting for an available eligible agent${detail}.`)
 }
