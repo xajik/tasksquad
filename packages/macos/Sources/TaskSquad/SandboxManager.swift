@@ -25,6 +25,8 @@ import TaskSquadPortal
     var provider = "claude"
     var mount: String?
     var sshKeys = false
+    /// Logins and tokens entered in the form, written to the shared folder's secrets.env.
+    var secrets = [SandboxSecrets.Entry()]
     var cpus = min(4, ProcessInfo.processInfo.activeProcessorCount)
     var memory = 8
     var disk = 50
@@ -188,11 +190,24 @@ import TaskSquadPortal
 
     /// Everything from the form to a running agent. The form lists what gets installed.
     func create(_ agent: Agent) async throws {
+        let entered = try SandboxSecrets.validated(secrets)
         let box = try prepare(agent)
+        // Only secrets the user typed change the folder: a chosen folder is otherwise left as it is.
+        if !entered.isEmpty {
+            try box.prepareWorkspace()
+            try SandboxSecrets.save(entered, in: box.workspace)
+        }
         boxes.append(box)
         page = .box(box.device)
-        mount = nil; sshKeys = false; extras = []
+        mount = nil; sshKeys = false; extras = []; secrets = [.init()]
         try await setUp(box)
+    }
+
+    /// Replaces the sandbox's secrets with these. Agents read them at their next command; nothing restarts.
+    func saveSecrets(_ entries: [SandboxSecrets.Entry], for box: SandboxMachine) throws {
+        let pairs = try SandboxSecrets.validated(entries)
+        try box.prepareWorkspace()
+        try SandboxSecrets.save(pairs, in: box.workspace, replacing: true)
     }
 
     /// Safe to repeat: each stage checks what is already there, so this also resumes and repairs.

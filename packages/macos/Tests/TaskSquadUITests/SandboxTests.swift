@@ -393,6 +393,7 @@ extension SandboxTests {
         let (manager, agent) = configurator(script)
         manager.choose(project)
         manager.cpus = 2; manager.memory = 4; manager.disk = 100
+        manager.secrets = [.init(key: "MAIL_ADDRESS", value: "ops@example.invalid"), .init()]
         manager.perform { try await manager.create(agent) }
         for _ in 0..<200 where !manager.awaitingLogin { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(manager.awaitingLogin, manager.error ?? "")
@@ -407,6 +408,54 @@ extension SandboxTests {
         XCTAssertEqual(manager.page, .box(box.device))
         let yaml = await script.ran.first { $0.contains("vmType: vz") }
         for line in ["cpus: 2", "memory: 4GiB", "disk: 100GiB", project.path] { XCTAssertTrue(yaml?.contains(line) == true, line) }
+        XCTAssertEqual(try SandboxSecrets.load(from: project).map(\.key), ["MAIL_ADDRESS"])
+        XCTAssertEqual(try String(contentsOf: project.appendingPathComponent(".gitignore"), encoding: .utf8), "# TaskSquad sandbox secrets\n/secrets.env\n")
+        XCTAssertEqual(manager.secrets.count, 1)
+        XCTAssertTrue(manager.secrets[0].key.isEmpty)
+    }
+
+    func testSecretsAreSavedPrivateAndGitIgnored() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let env = folder.appendingPathComponent("secrets.env"), ignore = folder.appendingPathComponent(".gitignore")
+        try Data("node_modules".utf8).write(to: ignore)
+
+        let tricky = "p@ss word #1 $HOME it's"
+        try SandboxSecrets.save(try SandboxSecrets.validated([.init(key: "MAIL_ADDRESS", value: "ops@example.invalid"),
+                                                              .init(key: "MAIL_PASSWORD", value: tricky), .init()]), in: folder)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: env.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try String(contentsOf: ignore, encoding: .utf8), "node_modules\n# TaskSquad sandbox secrets\n/secrets.env\n")
+        XCTAssertEqual(try SandboxSecrets.load(from: folder).map(\.value), ["ops@example.invalid", tricky])
+
+        // A shell reads back exactly what was typed.
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/bash")
+        shell.arguments = ["-c", "set -a; . \"$1\"; printf %s \"$MAIL_PASSWORD\"", "bash", env.path]
+        let pipe = Pipe()
+        shell.standardOutput = pipe
+        try shell.run(); shell.waitUntilExit()
+        XCTAssertEqual(String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self), tricky)
+
+        // Adding keeps the others; replacing removes what is gone. Comments stay, and git ignores the file once.
+        try SandboxSecrets.save([("GITHUB_USERNAME", "ops")], in: folder)
+        XCTAssertEqual(try SandboxSecrets.load(from: folder).map(\.key), ["MAIL_ADDRESS", "MAIL_PASSWORD", "GITHUB_USERNAME"])
+        try SandboxSecrets.save([("MAIL_PASSWORD", "new")], in: folder, replacing: true)
+        XCTAssertEqual(try SandboxSecrets.load(from: folder).map(\.key), ["MAIL_PASSWORD"])
+        XCTAssertTrue(try String(contentsOf: env, encoding: .utf8).hasPrefix(SandboxSecrets.header[0]))
+        XCTAssertEqual(try String(contentsOf: ignore, encoding: .utf8).components(separatedBy: "/secrets.env").count, 2)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), [".gitignore", "secrets.env"])
+
+        for bad: [SandboxSecrets.Entry] in [[.init(key: "1PASS", value: "x")], [.init(key: "MAIL-PASSWORD", value: "x")],
+                                            [.init(key: "", value: "x")], [.init(key: "A", value: "one\ntwo")],
+                                            [.init(key: "A", value: "1"), .init(key: "A", value: "2")]] {
+            XCTAssertThrowsError(try SandboxSecrets.validated(bad))
+        }
+
+        try FileManager.default.removeItem(at: env)
+        try FileManager.default.createSymbolicLink(at: env, withDestinationURL: ignore)
+        XCTAssertThrowsError(try SandboxSecrets.save([("A", "1")], in: folder))
+        XCTAssertThrowsError(try SandboxSecrets.load(from: folder))
     }
 
     func testFailedSetupStaysListedAndCanBeRetriedOrRemoved() async throws {
@@ -480,6 +529,7 @@ extension SandboxTests {
         manager.lima = .manual(outdated: false)
         try render(manager, "sandbox-lima-manual")
         manager.lima = .ready
+        manager.secrets = [.init(key: "MAIL_ADDRESS", value: "ops@example.invalid"), .init(key: "MAIL_PASSWORD", value: "secret")]
         try render(manager, "sandbox-form")
         var box = fixture(SandboxFixture()).1
         box.mount = "/Volumes/Work/app"

@@ -344,6 +344,12 @@ private struct SandboxForm: View {
                 Text("The agent can change everything in the shared folder, including scripts and git hooks that later run on your Mac. It can't see your other files.")
                     .foregroundStyle(.secondary)
             }
+            Section {
+                SandboxSecretsEditor(entries: $manager.secrets)
+            } header: { Text("Secrets") } footer: {
+                Text("Logins and tokens the agents may use, such as the business mailbox. Saved to \(SandboxSecrets.file) in the shared folder, which TaskSquad adds to .gitignore. Agents read every credential from it.")
+                    .foregroundStyle(.secondary)
+            }
             Section("Virtual Machine") {
                 Stepper("CPUs: \(manager.cpus)", value: $manager.cpus, in: 1...ProcessInfo.processInfo.activeProcessorCount)
                 Picker("Memory", selection: $manager.memory) {
@@ -417,6 +423,7 @@ private struct SandboxDetail: View {
     @State private var removing = false
     @State private var trash = false
     @State private var addingAgent = false
+    @State private var editingSecrets = false
     @State private var leaving: SandboxMachine.Member?
 
     private var active: Bool { manager.current?.device == box.device && manager.step != .agents }
@@ -464,6 +471,8 @@ private struct SandboxDetail: View {
                 LabeledContent("VM name") { Text(box.vm).textSelection(.enabled) }
                     .help("In Terminal: tsq sandbox verify \(box.vm)")
                 LabeledContent("Virtual machine", value: "Ubuntu 24.04 · \(box.cpus ?? 4) CPUs · \(box.memory ?? 8) GB memory · \(box.disk ?? 50) GB disk")
+                LabeledContent("Secrets") { Button("Edit…") { editingSecrets = true }.disabled(manager.busy) }
+                    .help("Logins and tokens the agents read from \(SandboxSecrets.file) in the shared folder")
                 Toggle("Use this Mac's SSH keys", isOn: Binding(get: { box.sshKeys == true }, set: { share in
                     manager.perform { try await manager.shareKeys(box, share) }
                 })).disabled(manager.busy)
@@ -478,6 +487,7 @@ private struct SandboxDetail: View {
         }
         .formStyle(.grouped)
         .sheet(isPresented: $addingAgent) { SandboxAddView(manager: manager, box: box) }
+        .sheet(isPresented: $editingSecrets) { SandboxSecretsSheet(box: box, manager: manager) }
         .confirmationDialog("Remove \(leaving?.name ?? "the agent") from this sandbox?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                             titleVisibility: .visible, presenting: leaving) { member in
             Button("Remove", role: .destructive) { manager.perform { try await manager.removeAgent(member, from: box) } }
