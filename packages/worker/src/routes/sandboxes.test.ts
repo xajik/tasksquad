@@ -149,3 +149,32 @@ it('runs several agents on one credential and keeps the others connected when on
   expect(await works(rotated.token, agent)).toBe(true)
   expect(await works(rotated.token, moved)).toBe(true)
 })
+
+it('offers an agent again as soon as its sandbox is deleted, even mid-task', async () => {
+  const { call, request, env, device, agent, user, team } = await setup()
+  const listed = async () => (await (await call('GET')).json<{ agents: { id: string, sandbox_id: string | null }[] }>()).agents
+  const { token } = await (await call('PUT')).json<{ token: string }>()
+  expect((await batchHeartbeat(request(token), env, {})).status).toBe(200)
+  await sql(db, 'UPDATE agents SET max_parallel_tasks=2 WHERE id=?', agent).run()
+  for (const [id, status] of [[crypto.randomUUID(), 'running'], [crypto.randomUUID(), 'waiting_input']]) {
+    await sql(db, "INSERT INTO tasks(id,team_id,agent_id,sender_id,subject,status,created_at) VALUES(?,?,?,?,'x','pending',0)", id, team, agent, user).run()
+    await sql(db, 'INSERT INTO sessions(id,task_id,agent_id,status,started_at,daemon_device) VALUES(?,?,?,?,0,?)', id, id, agent, status, device).run()
+    await sql(db, 'UPDATE tasks SET status=? WHERE id=?', status, id).run()
+  }
+  await sql(db, "INSERT INTO portals(id,team_id,agent_id,sender_id,status,created_at) VALUES(?,?,?,?,'running',0)", crypto.randomUUID(), team, agent, user).run()
+
+  await call('DELETE', crypto.randomUUID())
+  expect(await listed(), 'an old record changes nothing').toMatchObject([{ id: agent, sandbox_id: device, busy: 1 }])
+  await call('DELETE')
+  expect(await listed()).toMatchObject([{ id: agent, sandbox_id: null, busy: 0 }])
+  const tasks = await sql(db, 'SELECT status FROM tasks WHERE agent_id=? ORDER BY status', agent).all()
+  expect(tasks.results).toEqual([{ status: 'pending' }, { status: 'waiting_input' }])
+
+  // A daemon elsewhere that picks the agent up makes it unavailable again.
+  const normal = (await mintCliToken(env, user)).token
+  await sql(db, 'UPDATE agents SET last_seen=1,sandbox_seen=1 WHERE id=?', agent).run()
+  expect((await batchHeartbeat(request(normal), env, {})).status).toBe(200)
+  expect(await listed()).toEqual([])
+  await sql(db, 'UPDATE agents SET sandbox_seen=last_seen WHERE id=?', agent).run()
+  expect((await call('PUT', crypto.randomUUID(), true)).status).toBe(200)
+})

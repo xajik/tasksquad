@@ -349,31 +349,36 @@ type ActiveTask = { task_id: string; status: string; close_step_idx?: number; tu
 type AgentEntry = { id: string; status: string; close_step_idx?: number; portal_active?: boolean; graph_isolation_version?: number; daemon_uptime_ms?: number; task_id?: string; tui_blocked?: boolean; active_tasks?: ActiveTask[]; daemon_device?: string; live_input?: boolean }
 type AgentSettings = { last_seen: number | null; reset_pending: number; paused: number; max_parallel_tasks: number }
 
+// Ends the sessions a device no longer runs: every open one except the tasks in `live`, a JSON array.
+export function detachLostSessions(db: D1Database, id: string, device: string | undefined, now: number, live = '[]') {
+  // Only recover sessions from this installation. Another device can be polling the same agent.
+  const missing = `SELECT task_id FROM sessions WHERE agent_id=?1 AND closed_at IS NULL
+    AND (daemon_device=?2 OR daemon_device IS NULL) AND started_at<=?3 AND task_id NOT IN (SELECT value FROM json_each(?4))`
+  return [
+    // A graph attempt whose session vanished (daemon restart/crash/upgrade) is expired now instead of at
+    // its 30-minute deadline: maintenance then times it out and queues reconcile, freeing the slot.
+    // Must run before the sessions update below, which closes the rows `missing` selects.
+    db.prepare(`UPDATE graph_attempts SET deadline=MIN(deadline,?3) WHERE status='running'
+      AND task_id IN (${missing})`).bind(id,device,now,live),
+    db.prepare(`UPDATE tasks SET status=CASE status WHEN 'running' THEN 'pending' ELSE 'done' END,
+      completed_at=CASE status WHEN 'wrapping_up' THEN ?3 ELSE NULL END WHERE id IN (${missing})
+      AND status IN ('running','wrapping_up') AND NOT EXISTS(SELECT 1 FROM graph_attempts ga WHERE ga.task_id=tasks.id)`).bind(id,device,now,live),
+    db.prepare(`UPDATE sessions SET closed_at=?3,status='detached' WHERE agent_id=?1 AND (daemon_device=?2 OR daemon_device IS NULL)
+      AND closed_at IS NULL AND started_at<=?3 AND task_id NOT IN (SELECT value FROM json_each(?4))`).bind(id,device,now,live),
+    db.prepare(`UPDATE agent_state SET current_task_id=NULL,current_session=NULL,mode='idle',updated_at=?
+      WHERE agent_id=? AND current_session IN (SELECT id FROM sessions WHERE agent_id=? AND closed_at IS NOT NULL)`).bind(now,id,id),
+    db.prepare(`UPDATE graph_attempts SET termination_confirmed_at=? WHERE agent_id=? AND status!='running'
+      AND termination_confirmed_at IS NULL AND session_id IN (SELECT id FROM sessions WHERE agent_id=? AND (daemon_device=? OR daemon_device IS NULL) AND closed_at IS NOT NULL)
+      AND task_id NOT IN (SELECT value FROM json_each(?))`).bind(now,id,id,device,live),
+  ]
+}
+
 export async function parallelHeartbeat(env: Env, entry: AgentEntry, teamId: string, settings: AgentSettings, now: number, nextPollMs: number) {
   const { id, active_tasks: active = [], daemon_device: device } = entry
   const liveInput = entry.live_input === true
   if (settings.reset_pending) return processAgentHeartbeat(env,id,teamId,entry.status,settings,now,nextPollMs,false)
   const live = JSON.stringify(active.map(t => t.task_id))
-  // Only recover sessions from this installation. Another device can be polling the same agent.
-  const missing = `SELECT task_id FROM sessions WHERE agent_id=?1 AND closed_at IS NULL
-    AND (daemon_device=?2 OR daemon_device IS NULL) AND started_at<=?3 AND task_id NOT IN (SELECT value FROM json_each(?4))`
-  await env.DB.batch([
-    // A graph attempt whose session vanished (daemon restart/crash/upgrade) is expired now instead of at
-    // its 30-minute deadline: maintenance then times it out and queues reconcile, freeing the slot.
-    // Must run before the sessions update below, which closes the rows `missing` selects.
-    env.DB.prepare(`UPDATE graph_attempts SET deadline=MIN(deadline,?3) WHERE status='running'
-      AND task_id IN (${missing})`).bind(id,device,now,live),
-    env.DB.prepare(`UPDATE tasks SET status=CASE status WHEN 'running' THEN 'pending' ELSE 'done' END,
-      completed_at=CASE status WHEN 'wrapping_up' THEN ?3 ELSE NULL END WHERE id IN (${missing})
-      AND status IN ('running','wrapping_up') AND NOT EXISTS(SELECT 1 FROM graph_attempts ga WHERE ga.task_id=tasks.id)`).bind(id,device,now,live),
-    env.DB.prepare(`UPDATE sessions SET closed_at=?3,status='detached' WHERE agent_id=?1 AND (daemon_device=?2 OR daemon_device IS NULL)
-      AND closed_at IS NULL AND started_at<=?3 AND task_id NOT IN (SELECT value FROM json_each(?4))`).bind(id,device,now,live),
-    env.DB.prepare(`UPDATE agent_state SET current_task_id=NULL,current_session=NULL,mode='idle',updated_at=?
-      WHERE agent_id=? AND current_session IN (SELECT id FROM sessions WHERE agent_id=? AND closed_at IS NOT NULL)`).bind(now,id,id),
-    env.DB.prepare(`UPDATE graph_attempts SET termination_confirmed_at=? WHERE agent_id=? AND status!='running'
-      AND termination_confirmed_at IS NULL AND session_id IN (SELECT id FROM sessions WHERE agent_id=? AND (daemon_device=? OR daemon_device IS NULL) AND closed_at IS NOT NULL)
-      AND task_id NOT IN (SELECT value FROM json_each(?))`).bind(now,id,id,device,live),
-  ])
+  await env.DB.batch(detachLostSessions(env.DB, id, device, now, live))
   // An unchanged running session needs no per-task reads. Limit control lookups to sessions
   // with an actual change so the steady-state heartbeat cost is independent of concurrency.
   const actionable = await env.DB.prepare(`SELECT json_extract(j.value,'$.task_id') AS task_id,

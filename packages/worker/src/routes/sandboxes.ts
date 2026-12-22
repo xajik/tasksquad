@@ -1,9 +1,12 @@
 import { err, json, sha256 } from '../auth.js'
 import type { AuthContext, Env } from '../types.js'
+import { detachLostSessions } from './daemon.js'
 
 const busy = `(EXISTS (SELECT 1 FROM sessions WHERE agent_id = agents.id AND closed_at IS NULL)
   OR EXISTS (SELECT 1 FROM portals WHERE agent_id = agents.id AND status = 'running'))`
-const available = `sandbox_id IS NULL AND (last_seen IS NULL OR last_seen < ?) AND NOT ${busy}`
+// A recent heartbeat means a daemon elsewhere runs the agent, unless it came from a sandbox that has
+// since released it: DELETE leaves sandbox_seen equal to last_seen, and any other heartbeat clears it.
+const available = `sandbox_id IS NULL AND (last_seen IS NULL OR last_seen < ? OR last_seen = sandbox_seen) AND NOT ${busy}`
 
 // A sandbox token may not publish skills (see daemonRoute), so a sandbox agent never gets the
 // end-of-session step whose only job is to publish one: it would always end in a 403.
@@ -35,9 +38,17 @@ export async function manage(req: Request, env: Env, _: unknown, auth: AuthConte
   if (typeof device !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(device)) return err('invalid_device', 400)
   if (req.method === 'DELETE') {
     // An old local record must never release a replacement assignment.
-    await env.DB.prepare(`UPDATE agents SET sandbox_id=NULL,sandbox_owner=NULL,sandbox_hash=NULL,
-      sandbox_seen=NULL,status='offline' WHERE id=? AND team_id=? AND sandbox_id=?`)
-      .bind(agent, team, device).run()
+    const assigned = await env.DB.prepare('SELECT 1 FROM agents WHERE id=? AND team_id=? AND sandbox_id=?')
+      .bind(agent, team, device).first()
+    if (!assigned) return json({ ok: true })
+    // The VM is gone and can't report its sessions closed. Left open, they'd keep the agent busy for good.
+    await env.DB.batch([
+      ...detachLostSessions(env.DB, agent, device, Date.now()),
+      env.DB.prepare(`UPDATE portals SET status='done',completed_at=? WHERE agent_id=? AND status='running'
+        AND EXISTS (SELECT 1 FROM agents WHERE id=portals.agent_id AND sandbox_id=?)`).bind(Date.now(), agent, device),
+      env.DB.prepare(`UPDATE agents SET sandbox_id=NULL,sandbox_owner=NULL,sandbox_hash=NULL,
+        sandbox_seen=last_seen,status='offline' WHERE id=? AND team_id=? AND sandbox_id=?`).bind(agent, team, device),
+    ])
     return json({ ok: true })
   }
   const takeover = body?.takeover === true ? 1 : 0
