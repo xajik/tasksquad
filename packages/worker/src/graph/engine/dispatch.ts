@@ -17,11 +17,13 @@ export async function dispatch(env: GraphEnv, g: Graph): Promise<void> {
   const db = env.DB
   // A closed graph's finished attempt keeps its reservation only for its own reconcile. It must
   // not hold the agent (one row per agent) against other graphs, or their dispatch collides on it.
+  // EXISTS drives the check from the few reservation rows; IN subqueries made every dispatch
+  // list all graphs and attempts (33M rows read a day).
   await sql(
     db,
     `DELETE FROM graph_reservations WHERE graph_id!=?
-     AND graph_id IN (SELECT id FROM graphs WHERE status='stopped')
-     AND attempt_id IN (SELECT id FROM graph_attempts WHERE status NOT IN ('pending','running'))`,
+     AND EXISTS (SELECT 1 FROM graphs g WHERE g.id=graph_reservations.graph_id AND g.status='stopped')
+     AND EXISTS (SELECT 1 FROM graph_attempts t WHERE t.id=graph_reservations.attempt_id AND t.status NOT IN ('pending','running'))`,
     g.id
   ).run()
   const context = await dispatchContext(db, g, env.ACTION_GRAPH_ENABLED === 'true')
