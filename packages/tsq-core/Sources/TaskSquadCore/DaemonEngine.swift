@@ -269,6 +269,8 @@ public actor DaemonEngine {
         switch role {
         // Reconciliation needs process and baseline inspection unavailable to the grader.
         case "grade", "project": "tsq-graph-grader"
+        // Scheduled progress reports only read the supplied graph context.
+        case "report": "tsq-graph-reporter"
         case "execute", "undo", "continue": "tsq-graph-executor"
         // Planning steps propose bounded actions and never execute them.
         case "decompose", "plan", "merge": "tsq-graph-planner"

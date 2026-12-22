@@ -17,6 +17,9 @@ func graphSubAgent(role string) string {
 	// Read-only reviewers: grading and goal projection never touch the repository.
 	case "grade", "project":
 		return "tsq-graph-grader"
+	// Scheduled progress reports only read the supplied graph context.
+	case "report":
+		return "tsq-graph-reporter"
 	case "execute", "undo", "continue":
 		return "tsq-graph-executor"
 	// Planning steps propose bounded actions and never execute them.
