@@ -38,7 +38,7 @@ export function GraphInboxPanel({
     }
     void load()
     const timer = setInterval(() => {
-      void load()
+      if (!document.hidden) void load()
     }, interval)
     return () => {
       active = false

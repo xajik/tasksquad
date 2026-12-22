@@ -34,6 +34,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react'
+import { useVisibleInterval } from '@/hooks/useVisibleInterval'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -87,12 +88,7 @@ function PortalsList({ teamId, plan }: { teamId: string; plan: 'free' | 'pro' })
   useEffect(() => { load() }, [load])
 
   // Poll while any portal is active (pending or running)
-  useEffect(() => {
-    const hasActive = portals.some(p => isActiveStatus(p.status))
-    if (!hasActive) return
-    const id = setInterval(load, 3000)
-    return () => clearInterval(id)
-  }, [portals, load])
+  useVisibleInterval(load, portals.some(p => isActiveStatus(p.status)) ? 3000 : null)
 
   const agentMap = useMemo(() => Object.fromEntries(agents.map(a => [a.id, a])), [agents])
   const activeAgents = useMemo(() => agents.filter(a => a.status === 'active' || a.status === 'idle'), [agents])
@@ -314,12 +310,7 @@ function PortalDetail({ teamId }: { teamId: string; plan: 'free' | 'pro' }) {
   }
 
   // Poll while pending or running
-  useEffect(() => {
-    if (!portal) return
-    if (!isActiveStatus(portal.status)) return
-    const id = setInterval(load, 2000)
-    return () => clearInterval(id)
-  }, [portal?.status, load])
+  useVisibleInterval(load, portal && isActiveStatus(portal.status) ? 2000 : null)
 
   const agentName = useMemo(() => {
     if (!portal) return 'Harness'

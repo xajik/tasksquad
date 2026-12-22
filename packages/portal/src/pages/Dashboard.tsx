@@ -58,6 +58,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useVisibleInterval } from '@/hooks/useVisibleInterval'
 import {
   Inbox,
   Network,
@@ -478,12 +479,8 @@ function InboxView({ teamId, internalUserId }: { teamId: string; internalUserId:
   useEffect(() => { load() }, [load])
 
   // Poll inbox while any task is active
-  useEffect(() => {
-    const hasActive = tasks.some(t => ['pending', 'running', 'waiting_input'].includes(t.status))
-    if (!hasActive) return
-    const id = setInterval(load, 5000)
-    return () => clearInterval(id)
-  }, [tasks, load])
+  const inboxActive = tasks.some(t => ['pending', 'running', 'waiting_input'].includes(t.status))
+  useVisibleInterval(load, inboxActive ? 5000 : null)
 
   async function compose(e: React.FormEvent) {
     e.preventDefault()
@@ -1250,12 +1247,8 @@ function TaskThread({ teamId, plan, internalUserId }: { teamId: string; plan: 'f
   // Auto-poll while the task is active so messages appear without manual refresh
   // Pro users get 2s polling; free users get 5s
   const pollInterval = plan === 'pro' ? 2000 : 5000
-  useEffect(() => {
-    if (!task) return
-    if (!task.graph && !['running', 'waiting_input', 'pending'].includes(task.status)) return
-    const t = setInterval(load, pollInterval)
-    return () => clearInterval(t)
-  }, [task?.status, task?.graph?.graph_id, load, pollInterval])
+  const taskActive = !!task && (!!task.graph || ['running', 'waiting_input', 'pending'].includes(task.status))
+  useVisibleInterval(load, taskActive ? pollInterval : null)
 
   // Notify on every status transition (running, waiting_input, done, failed)
   const prevStatusRef = useRef<string | undefined>(undefined)
