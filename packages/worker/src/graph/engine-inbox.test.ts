@@ -834,6 +834,55 @@ describe('graph inbox, review and access', () => {
     ).toBe('blocked')
   })
 
+  it.each([
+    { decision: 'resume', checkpoint: true, baseline: false, termination: true, accepted: true },
+    { decision: 'resume', checkpoint: false, baseline: true, termination: true, accepted: false },
+    { decision: 'resume', checkpoint: true, baseline: false, termination: false, accepted: false },
+    { decision: 'restart', checkpoint: true, baseline: false, termination: true, accepted: false },
+    { decision: 'replan', checkpoint: true, baseline: false, termination: true, accepted: false }
+  ])('continues execution only on the attestations its decision needs: %o', async (c) => {
+    const { g, agent, grader, assignmentId } = await preparedExecution()
+    await deliver(
+      g.id,
+      agent,
+      JSON.stringify({
+        outcome: 'blocked',
+        title: 'Need access',
+        description: 'Short description.',
+        body: '',
+        evidence: [],
+        actual_cost: 0
+      })
+    )
+    await tick(env(), g.id)
+    await run(db, g.id, 'input', { assignment_id: assignmentId, message: 'Proceed' })
+    await tick(env(), g.id)
+    await sql(
+      db,
+      'UPDATE graph_attempts SET termination_confirmed_at=? WHERE assignment_id=?',
+      Date.now(),
+      assignmentId
+    ).run()
+    await deliver(
+      g.id,
+      grader,
+      JSON.stringify({
+        decision: c.decision,
+        reason: 'Earlier work saved a rule',
+        checkpoint_verified: c.checkpoint,
+        baseline_unchanged: c.baseline,
+        termination_verified: c.termination
+      })
+    )
+    await processResults(db, await graph(db, g.id))
+    const all = await rows<Assignment>(db, 'SELECT * FROM graph_assignments WHERE graph_id=?', g.id)
+    const executions = all.filter((a) => a.role === 'execute' && a.parent_id === assignmentId)
+    expect(executions).toHaveLength(c.accepted ? 1 : 0)
+    expect(all.filter((a) => a.role === 'repair')).toHaveLength(c.accepted ? 0 : 1)
+    if (c.accepted)
+      expect(JSON.parse(executions[0].input).continuation).toMatchObject({ decision: 'resume', baseline_unchanged: false })
+  })
+
   it('persists one read-only formatting repair without repeating execution', async () => {
     const { g, agent } = await fixture(false)
     await run(db, g.id, 'run')

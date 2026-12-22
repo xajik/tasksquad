@@ -1,6 +1,7 @@
 import { queueDone } from '../queue.js'
 import { assignment, sql, type Assignment, type Data } from '../../store.js'
 import { actionable, compactOwnerHistory, continuationRoot, executionNodes, planContext, restartOwnerHistory } from '../shared.js'
+import { continuationGap } from '../assertions.js'
 
 import type { AcceptCtx } from './context.js'
 
@@ -41,13 +42,8 @@ export async function acceptContinue(x: AcceptCtx): Promise<void> {
     ).first<{ session_id: string | null; termination_confirmed_at: number | null }>()
     if (actionable(parent.role) && latest && latest.session_id && !latest.termination_confirmed_at)
       throw new Error('Previous process has not confirmed termination')
-    if (
-      actionable(parent.role) &&
-      (d.termination_verified !== true ||
-        d.baseline_unchanged !== true ||
-        (d.decision === 'resume' && d.checkpoint_verified !== true))
-    )
-      throw new Error('Continuation needs verified termination, baseline and checkpoint')
+    const gap = actionable(parent.role) ? continuationGap(d) : null
+    if (gap) throw new Error(`Continuation is not verified: ${gap}`)
     if (parent.role === 'execute' && input.serial_work_id)
       ops.push(
         sql(

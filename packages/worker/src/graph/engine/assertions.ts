@@ -60,20 +60,27 @@ export async function assertPublishableEvidence(db: D1Database, graphId: string,
   }
 }
 
-/** A resume/restart of a side-effecting step must attest termination, baseline and checkpoint. Checked at parse
+/** What a continuation must attest before a side-effecting step runs again; null when satisfied. Resume carries on
+ * from a verified checkpoint, after which the baseline may legitimately have changed. Restart and replan begin
+ * again, so they need the baseline unchanged. */
+export function continuationGap(d: Data): string | null {
+  if (d.termination_verified !== true) return `${d.decision} needs termination_verified true`
+  if (d.decision === 'resume')
+    return d.checkpoint_verified === true ? null : 'resume needs checkpoint_verified true'
+  return d.baseline_unchanged === true ? null : `${d.decision} needs baseline_unchanged true`
+}
+
+/** A continued side-effecting step must attest what its decision relies on (continuationGap). Checked at parse
  * time so the agent is asked to repair its answer, instead of the owner hitting a dead end when accepting. */
 export async function assertContinuationVerified(db: D1Database, original: Assignment, d: Data): Promise<void> {
   if (original.role !== 'continue' || d.decision === 'blocked') return
   const first = await sql(db, 'SELECT * FROM graph_assignments WHERE id=?', original.parent_id).first<Assignment>()
   const parent = first && (await continuationRoot(db, first)).root
   if (!parent || !actionable(parent.role as Role)) return
-  if (
-    d.termination_verified !== true ||
-    d.baseline_unchanged !== true ||
-    (d.decision === 'resume' && d.checkpoint_verified !== true)
-  )
+  const gap = continuationGap(d)
+  if (gap)
     throw new Error(
-      'Continuation needs verified termination, baseline and checkpoint: set termination_verified and baseline_unchanged to true (and checkpoint_verified to true for resume) only if verified; otherwise answer decision "blocked" with the reason'
+      `Continuation is not verified: ${gap}. Set it to true only if verified; use resume to carry on from a verified checkpoint when the baseline has changed; otherwise answer decision "blocked" with the reason`
     )
 }
 
