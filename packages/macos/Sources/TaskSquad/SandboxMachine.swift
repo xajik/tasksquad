@@ -303,6 +303,44 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
     curl --retry 10 --retry-connrefused --retry-delay 1 -fsS localhost:9222/json/version | jq -e .Browser
     """ }
 
+    /// Run as root in the selected VM. A failed download must leave the running service alone.
+    /// Older guests lack the update subcommand, so use setup's checksum-verified installer there.
+    static func forceUpdateScript() throws -> String {
+        guard let install = SandboxDependency.guest.first(where: { $0.id == "TaskSquad daemon" })?.install else {
+            throw ConfigurationError("The sandbox daemon installer is unavailable.")
+        }
+        return """
+        bin=/usr/local/bin/tsq
+        if "$bin" --sandbox-support | grep -x self-update-v1 >/dev/null; then
+          "$bin" update >/dev/null
+        else
+          (
+          \(install)
+          ) >/dev/null
+        fi
+        "$bin" --sandbox-support | grep -x agent-token-v1 >/dev/null
+        version=$("$bin" --version)
+        echo restart
+        systemctl restart tsq
+        # The unit's MainPID is dbus-run-session. Look for the actual daemon in its cgroup.
+        for i in {1..15}; do
+          group=$(systemctl show tsq -p ControlGroup --value)
+          if [[ -n "$group" && -r "/sys/fs/cgroup$group/cgroup.procs" ]]; then
+            while read -r pid; do
+              [[ /proc/$pid/exe -ef "$bin" ]] || continue
+              sleep 2
+              if systemctl is-active --quiet tsq && [[ /proc/$pid/exe -ef "$bin" ]]; then
+                echo "$version"
+                exit 0
+              fi
+            done < "/sys/fs/cgroup$group/cgroup.procs"
+          fi
+          sleep 1
+        done
+        exit 1
+        """
+    }
+
     static let supportsSeveralAgents = "tsq --sandbox-support | grep -x multi-agent-v1 >/dev/null"
 
     /// Points the daemon at these agents (by default, all of them) and restarts it. Without a token it keeps the one it has.

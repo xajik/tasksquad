@@ -51,6 +51,8 @@ import TaskSquadPortal
     var error: String?
     var work: Task<Void, Never>?
     var states = [String: String]()
+    var updatingVM: String?
+    var updatedVersions = [String: String]()
     /// What each running sandbox fails, by name: empty when healthy, absent until checked.
     var problems = [String: [String]]()
     /// The last verification the user asked for, by sandbox.
@@ -504,6 +506,27 @@ import TaskSquadPortal
         step = .connected
         message = "\(box.name) is online."
         return lost
+    }
+
+    /// Explicitly confirmed in SandboxDetail, including the restart of busy agents.
+    func forceUpdate(_ box: SandboxMachine) async throws {
+        guard box.configured, states[box.vm] == "Running" else {
+            throw ConfigurationError("Start a configured sandbox before updating tsq.")
+        }
+        updatingVM = box.vm
+        defer { updatingVM = nil }
+        updatedVersions[box.vm] = nil
+        reports[box.vm] = nil
+        let (status, output) = try await runner.shell(box, SandboxMachine.forceUpdateScript())
+        guard status == 0, let version = output.split(separator: "\n").last, version.hasPrefix("tsq ") else {
+            if output.split(separator: "\n").contains("restart") {
+                throw ConfigurationError("Couldn’t verify the restarted tsq service in \(box.name). Check Logs in Tools.")
+            }
+            throw ConfigurationError("Couldn’t update tsq in \(box.name). Check the VM’s internet connection or run Repair.")
+        }
+        updatedVersions[box.vm] = String(version)
+        await checkHealth(box)
+        try? await loadAgents()
     }
 
     func control(_ box: SandboxMachine, action: String) async throws {

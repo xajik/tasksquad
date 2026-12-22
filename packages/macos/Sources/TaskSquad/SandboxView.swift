@@ -420,6 +420,7 @@ private struct SandboxPath: View {
 private struct SandboxDetail: View {
     let manager: SandboxManager
     let box: SandboxMachine
+    @State private var confirmingUpdate = false
     @State private var removing = false
     @State private var trash = false
     @State private var addingAgent = false
@@ -488,6 +489,12 @@ private struct SandboxDetail: View {
         .formStyle(.grouped)
         .sheet(isPresented: $addingAgent) { SandboxAddView(manager: manager, box: box) }
         .sheet(isPresented: $editingSecrets) { SandboxSecretsSheet(box: box, manager: manager) }
+        .confirmationDialog("Force update tsq in \(box.name)?", isPresented: $confirmingUpdate, titleVisibility: .visible) {
+            Button("Force Update and Restart", role: .destructive) { manager.perform { try await manager.forceUpdate(box) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This checks for the latest Linux release and restarts tsq even if it’s already current. Running tasks may be interrupted and open Portals will close for all agents in this VM.")
+        }
         .confirmationDialog("Remove \(leaving?.name ?? "the agent") from this sandbox?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
                             titleVisibility: .visible, presenting: leaving) { member in
             Button("Remove", role: .destructive) { manager.perform { try await manager.removeAgent(member, from: box) } }
@@ -656,6 +663,19 @@ private struct SandboxDetail: View {
 
     private var controls: some View {
         Section("Tools") {
+            LabeledContent("TaskSquad daemon") {
+                if manager.updatingVM == box.vm {
+                    Text("Updating tsq…").foregroundStyle(.secondary)
+                } else {
+                    Button("Force Update tsq…") { confirmingUpdate = true }
+                        .accessibilityIdentifier("sandbox-force-update")
+                        .disabled(!running || manager.busy)
+                        .help("Check for updates and restart tsq inside this VM.")
+                }
+            }
+            if running, let version = manager.updatedVersions[box.vm] {
+                Label("Restarted with \(version)", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+            }
             HStack {
                 Button("Show Folder") { NSWorkspace.shared.open(box.workspace) }
                 Group {

@@ -14,6 +14,9 @@ private actor SandboxFixture {
     func run(_ command: ProcessSpecification) -> (Int32, String) {
         commands.append(command)
         let last = command.arguments.last ?? ""
+        if let input = command.input, String(decoding: input, as: UTF8.self).contains("bin=/usr/local/bin/tsq\n") {
+            return fail ? (1, "restart") : (0, "restart\ntsq 0.3.46")
+        }
         if last == "brew install lima" { installed = !fail; return (0, "") }
         if last.hasPrefix("limactl --version") || last == "command -v limactl" {
             return (installed ? 0 : 1, "")
@@ -69,6 +72,79 @@ private actor SandboxFixture {
         XCTAssertThrowsError(try box.configure(token: "tsq_box_foo'\nexit"))
     }
 
+    func testForceUpdateOnlyRestartsTheSelectedRunningGuest() async throws {
+        let process = SandboxFixture()
+        let api = CustomerAPI(baseURL: URL(string: "https://fixture.invalid")!, transport: SandboxTransport()) { _ in "fixture" }
+        let manager = SandboxManager(client: api, team: "team", defaults: UserDefaults(suiteName: UUID().uuidString)!,
+                                     runner: SandboxRunner { await process.run($0) })
+        var box = fixture(process).1
+        box.configured = true
+        do { try await manager.forceUpdate(box); XCTFail("Stopped guest was updated") } catch {}
+        let initial = await process.commands
+        XCTAssertTrue(initial.isEmpty)
+
+        manager.states[box.vm] = "Running"
+        try await manager.forceUpdate(box)
+        XCTAssertEqual(manager.updatedVersions[box.vm], "tsq 0.3.46")
+        XCTAssertNil(manager.updatingVM)
+        let commands = await process.commands
+        XCTAssertTrue(commands.allSatisfy { $0.arguments.contains(box.vm) && $0.arguments.contains("shell") })
+        let input = try XCTUnwrap(commands.first?.input)
+        let script = String(decoding: input, as: UTF8.self)
+        XCTAssertTrue(script.contains("\"$bin\" update"))
+        XCTAssertTrue(script.contains("sha256sum -c -"))
+        XCTAssertTrue(script.contains("systemctl restart tsq"))
+        XCTAssertFalse(script.contains("config.toml"))
+        XCTAssertFalse(script.contains("sandbox-token"))
+
+        await process.breakInstall()
+        do { try await manager.forceUpdate(box); XCTFail("Failed restart was reported as successful") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("Logs")) }
+        XCTAssertNil(manager.updatedVersions[box.vm])
+        XCTAssertNil(manager.updatingVM)
+    }
+
+    func testUpdateScriptRestartsOnlyAfterSuccessfulDownload() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let script = try SandboxMachine.forceUpdateScript()
+            .replacingOccurrences(of: "/usr/local/bin/tsq", with: "./tsq")
+            .replacingOccurrences(of: "/sys/fs/cgroup", with: "./cgroup")
+            .replacingOccurrences(of: "/proc/", with: "./proc/")
+        let fixture = """
+        cat > tsq <<'SH'
+        #!/bin/bash
+        case "$1" in
+          --sandbox-support) echo self-update-v1; echo agent-token-v1 ;;
+          update) test -e download-ready ;;
+          --version) echo 'tsq 1.2.3' ;;
+        esac
+        SH
+        chmod +x tsq
+        sleep() { :; }
+        curl() { exit 1; }
+        systemctl() {
+          case "$1" in
+            restart) touch restarted ;;
+            show) echo /service ;;
+            is-active) test -e restarted ;;
+          esac
+        }
+        mkdir -p cgroup/service proc/42
+        printf '41\\n42\\n' > cgroup/service/cgroup.procs
+        ln -sf ../../tsq proc/42/exe
+        """
+        for ready in [false, true] {
+            let setup = fixture + (ready ? "\ntouch download-ready\n" : "\n")
+            let result = try await SandboxRunner().execute(.init(executable: "/bin/bash", arguments: ["-se", "-o", "pipefail"],
+                                                                 directory: dir.path, input: Data((setup + script + "\n").utf8)))
+            XCTAssertEqual(result.0 == 0, ready, result.1)
+            XCTAssertEqual(FileManager.default.fileExists(atPath: dir.appendingPathComponent("restarted").path), ready)
+            if ready { XCTAssertTrue(result.1.hasSuffix("tsq 1.2.3")) }
+        }
+    }
+
     func testIsolationAndShellSyntax() async throws {
         let (_, box) = fixture(SandboxFixture())
         XCTAssertEqual(SandboxMachine.slug("../../Bad '$name/Agent"), "bad-name-agent")
@@ -87,7 +163,7 @@ private actor SandboxFixture {
             crowded.members.append(.init(id: provider.rawValue, name: "Worker", provider: provider.rawValue, configName: crowded.configName(for: "Worker")))
         }
         XCTAssertEqual(crowded.members.map(\.configName), ["worker", "worker-2", "worker-3", "worker-4", "worker-5"])
-        for script in commands + [box.setup, shared.setup, try box.configure(token: "tsq_box_test"), try crowded.configure(token: nil)] {
+        for script in commands + [try SandboxMachine.forceUpdateScript(), box.setup, shared.setup, try box.configure(token: "tsq_box_test"), try crowded.configure(token: nil)] {
             let result = try await SandboxRunner().execute(.init(executable: "/bin/bash", arguments: ["-n"], input: Data(script.utf8)))
             XCTAssertEqual(result.0, 0, script)
         }
