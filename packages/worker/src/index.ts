@@ -44,6 +44,9 @@ function getCorsHeaders(req: Request, env: Env): Record<string, string> {
     'Access-Control-Allow-Origin': allowedOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-TSQ-Agent',
+    // Without it browsers re-send the OPTIONS preflight every 5 s, doubling the
+    // portal's polling requests. Chrome caps this at 2 h, Firefox at 24 h.
+    'Access-Control-Max-Age': '86400',
   }
 }
 
