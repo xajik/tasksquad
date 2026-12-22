@@ -84,7 +84,7 @@ function daemonRoute(handler: DaemonHandler) {
   return async (req: IRequest, env: Env, ctx: ExecutionContext) => {
     const d = await withDaemonAgentAuth(req as Request, env)
     if (d instanceof Response) return d
-    if (d.tokenId && (handler === skills.daemonUpsert || handler === daemon.supervisorReport ||
+    if (d.tokenId && (handler === daemon.supervisorReport ||
         handler === dream.claim)) return err('forbidden', 403)
     return handler(req as Request, env, ctx, d)
   }

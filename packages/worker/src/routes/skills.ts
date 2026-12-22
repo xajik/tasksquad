@@ -300,9 +300,11 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
 
   if (existing) {
     // Auto-install skills reach every teammate's machine; only maintainers may change them.
-    if (existing.auto_install && !(await requireMaintainer(env.DB, teamId, daemon.userId))) return err(MAINTAINER_REQUIRED, 403)
+    if (!daemon.tokenId && existing.auto_install && !(await requireMaintainer(env.DB, teamId, daemon.userId))) return err(MAINTAINER_REQUIRED, 403)
 
-    await env.DB
+    // A sandbox may only edit its own optional skills, even when its owner is a maintainer.
+    // Check at write time in case ownership or auto-install changed after lookup.
+    const result = await env.DB
       .prepare(`
         UPDATE skills SET
           description = ?,
@@ -314,10 +316,12 @@ export async function daemonUpsert(req: Request, env: Env, _ctx: unknown, daemon
           task_id     = ?,
           version     = version + 1,
           updated_at  = ?
-        WHERE id = ?
+        WHERE id = ? AND team_id = ? AND name = ?
+          AND (? = 0 OR (agent_id = ? AND auto_install = 0 AND is_default = 0))
       `)
-      .bind(description ?? '', content, etag, files?.json ?? null, files?.etag ?? null, agentId, taskId, now, existing.id)
+      .bind(description ?? '', content, etag, files?.json ?? null, files?.etag ?? null, agentId, taskId, now, existing.id, teamId, name, daemon.tokenId ? 1 : 0, agentId)
       .run()
+    if (!result.meta.changes) return err('forbidden', 403)
     return json({ id: existing.id, name, etag, version: existing.version + 1, agent_id: agentId, ...fileCount }, 200)
   }
 
