@@ -13,6 +13,7 @@ order: 5
 | Stale jobs | Overdue attempts, long waits and rejected or outdated results |
 | Deactivated | Retired paths, reasons and node history |
 | Statistics | Throughput, outcomes, lifetime budgets and the daily report |
+| Reports | Scheduled [progress reports](/docs/graph/reports), newest first, and **Generate now** |
 | Activity | [Scheduled jobs](/docs/graph/cron) and the event log |
 
 The time range applies to Statistics and Activity. **Waiting threshold** filters the stale jobs view without changing deadlines.

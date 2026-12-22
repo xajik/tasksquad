@@ -9,6 +9,7 @@ export const graphViews = [
   ['stale', 'Stale jobs'],
   ['deactivated', 'Deactivated'],
   ['statistics', 'Statistics'],
+  ['reports', 'Reports'],
   ['activity', 'Activity']
 ] as const
 export type GraphView = (typeof graphViews)[number][0]

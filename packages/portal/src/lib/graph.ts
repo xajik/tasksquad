@@ -138,7 +138,39 @@ export interface GraphEvaluation {
   local_score: number | null
   goal_score: number | null
 }
+/** A graph's report schedule. Kept outside the versioned policy: it can change while the graph runs. */
+export interface GraphReportSettings {
+  enabled: boolean
+  interval_ms: number
+  agent_id: string | null
+  next_at?: number | null
+  last_run_at?: number | null
+  last_outcome?: string | null
+}
+export type GraphReportStatus = 'on_track' | 'at_risk' | 'off_track' | 'achieved' | 'unknown'
+export interface GraphReport {
+  id: string
+  agent_id: string | null
+  previous_id: string | null
+  overall: GraphReportStatus
+  title: string
+  summary: string
+  body: string
+  goals: { goal_id: string; status: GraphReportStatus; progress: number; note?: string }[]
+  changes_since_last: string[]
+  risks: string[]
+  next_steps: string[]
+  period_start: number | null
+  created_at: number
+}
+export const REPORT_MIN_MS = 30 * 60_000
+export const REPORT_MAX_MS = 90 * 86_400_000
+export const defaultReportSettings: GraphReportSettings = { enabled: false, interval_ms: 86_400_000, agent_id: null }
+
 export interface GraphSnapshot extends GraphSummary {
+  report_settings?: GraphReportSettings
+  report_count?: number
+  latest_report_at?: number | null
   waiting?: Record<
     string,
     {
@@ -234,6 +266,7 @@ export interface NewGraph {
   start_state: string
   policy: GraphPolicy
   rule: GraphRule
+  reports?: GraphReportSettings
 }
 const base = (team: string) => `/teams/${encodeURIComponent(team)}/graphs`
 export const graphApi = {
@@ -251,6 +284,10 @@ export const graphApi = {
       method: 'POST',
       body: JSON.stringify(body)
     }),
+  reports: (team: string, graph: string, before?: number, limit = 20) =>
+    request<{ reports: GraphReport[]; has_more: boolean }>(
+      `${base(team)}/${graph}/reports?limit=${limit}${before ? `&before=${before}` : ''}`
+    ),
   search: (team: string, graph: string, q: string) =>
     request<{ nodes: GraphSearchHit[]; resources: GraphResource[]; edges: GraphSearchHit[] }>(
       `${base(team)}/${graph}/search?q=${encodeURIComponent(q)}`

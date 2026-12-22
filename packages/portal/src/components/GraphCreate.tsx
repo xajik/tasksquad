@@ -6,7 +6,9 @@ import {
   type GraphSummary,
   type NewGraph,
   type GraphPolicy,
+  defaultReportSettings,
 } from '@/lib/graph'
+import { ReportFields, reportCadenceError } from '@/components/GraphReports'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -168,13 +170,18 @@ export function CreateGraph({
     body: '',
     start_state: '',
     policy: { ...defaultGraphPolicy },
-    rule: { op: 'AND', predicates: [], scope: '' }
+    rule: { op: 'AND', predicates: [], scope: '' },
+    reports: { ...defaultReportSettings }
   })
   const [predicates, setPredicates] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (form.reports?.enabled && reportCadenceError(form.reports.interval_ms)) {
+      setError(reportCadenceError(form.reports.interval_ms))
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -264,6 +271,12 @@ export function CreateGraph({
         </Label>
       </div>
       <PolicyFields value={form.policy} onChange={(policy) => setForm({ ...form, policy })} agents={agents} />
+      <ReportFields
+        value={form.reports ?? defaultReportSettings}
+        onChange={(reports) => setForm({ ...form, reports })}
+        agents={agents}
+        grader={form.policy.grader}
+      />
       {error && (
         <p role="alert" className="text-sm text-status-danger">
           {error}

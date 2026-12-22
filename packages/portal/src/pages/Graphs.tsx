@@ -47,6 +47,7 @@ import {
   graphViewIcons
 } from '@/components/GraphDashboardPanels'
 import { graphViews, graphView, type GraphView } from '@/lib/graphDashboard'
+import { GraphReports } from '@/components/GraphReports'
 
 import { plural, proposalState, stamp } from '@/lib/graphWork'
 
@@ -478,6 +479,16 @@ export function Graphs({
               since={range ? now - range : 0}
               now={now}
             />
+            {view === 'reports' && (
+              <GraphReports
+                teamId={teamId}
+                graph={current}
+                agents={agents}
+                isMaintainer={isMaintainer}
+                busy={busy}
+                command={command}
+              />
+            )}
             {view === 'goals' && (
               <>
                 <GraphPredictionTree key={current.id} graph={current} observations={observations} agents={agents} inspect={inspect} />

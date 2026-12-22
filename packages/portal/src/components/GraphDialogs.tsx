@@ -17,6 +17,7 @@ import {
   AlertDialogTitle
 } from '@/components/ui/alert-dialog'
 import { CreateGraph, PolicyFields } from '@/components/GraphCreate'
+import { ReportSettingsSection } from '@/components/GraphReports'
 
 type Command = (action: string, data?: unknown) => Promise<boolean>
 
@@ -197,6 +198,16 @@ export function SettingsDialog({
               Rebuild search index
             </Button>
           </>
+        )}
+        {current && (
+          <ReportSettingsSection
+            key={`${current.id}-${current.report_settings?.interval_ms}-${current.report_settings?.enabled}-${current.report_settings?.agent_id}`}
+            current={current}
+            isMaintainer={isMaintainer}
+            busy={busy}
+            agents={agents}
+            command={command}
+          />
         )}
         <AlertDialog
           open={closeConfirm}

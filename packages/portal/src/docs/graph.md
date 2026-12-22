@@ -23,4 +23,4 @@ The **Inbox** tab labels work by phase. Phases can repeat.
 
 - **Inspect work** — [Dashboard](/docs/graph/dashboard) · [Nodes and resources](/docs/graph/nodes) · [Sessions and results](/docs/graph/sessions)
 - **Manage a run** — [Run controls](/docs/graph/controls) · [Agents and review](/docs/graph/agents) · [Limits and retries](/docs/graph/limits)
-- **Follow the scheduler** — [Deduplication](/docs/graph/deduplication) · [Queues and priority](/docs/graph/scheduling) · [Scheduled jobs and cron](/docs/graph/cron)
+- **Follow the scheduler** — [Deduplication](/docs/graph/deduplication) · [Queues and priority](/docs/graph/scheduling) · [Scheduled jobs and cron](/docs/graph/cron) · [Reports](/docs/graph/reports)

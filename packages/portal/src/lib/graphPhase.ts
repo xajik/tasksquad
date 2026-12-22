@@ -9,6 +9,7 @@ const PHASES: Record<string, GraphPhase> = {
   undo: 'EXECUTION',
   grade: 'GRADING',
   project: 'GRADING',
+  report: 'GRADING',
   continue: 'RECOVERY',
   reconcile: 'RECOVERY',
   repair: 'RECOVERY'

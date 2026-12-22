@@ -4,7 +4,7 @@ description: How Graph scores an action and verifies the goal against evidence.
 order: 3
 ---
 
-**grade** assesses the result against the plan. **project** assesses progress toward milestones and the overall goal. A positive impact on a specific goal must cite the predicates advanced and supporting evidence.
+**grade** assesses the result against the plan. **project** assesses progress toward milestones and the overall goal. A positive impact on a specific goal must cite the predicates advanced and supporting evidence. **report** writes a scheduled [progress report](/docs/graph/reports) from the same evidence; it never changes the graph.
 
 Scores alone can’t verify a goal. Graph uses unexpired evidence that exactly matches the predicate and scope. Missing or conflicting evidence leaves that predicate unknown.
 

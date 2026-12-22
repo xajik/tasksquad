@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { GraphPhaseBadge } from './GraphPhaseBadge'
 import { goalVerificationLabel, needsOwner, isActiveAttempt } from '@/lib/graphStatus'
 import { Link } from 'react-router-dom'
-import { Activity, Archive, CircleCheck, Clock3, Layers3, ListFilter, Network, Target } from 'lucide-react'
+import { Activity, Archive, CircleCheck, Clock3, FileText, Layers3, ListFilter, Network, Target } from 'lucide-react'
 import { Button } from './ui/button'
 import { Badge } from './ui/badge'
 import { Input } from './ui/input'
@@ -701,5 +701,6 @@ export const graphViewIcons = {
   deactivated: Archive,
   goals: Target,
   statistics: Activity,
+  reports: FileText,
   activity: Activity
 }
