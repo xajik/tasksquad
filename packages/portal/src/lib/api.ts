@@ -92,12 +92,20 @@ export interface KillSwitchState {
   agents: { id: string; name: string; enabled: boolean }[]
   can_manage: boolean
 }
+export interface AccessStatus {
+  daemons_revoked_at: number | null
+  agents: { id: string; name: string; revoked_at: number | null }[]
+  can_manage: boolean
+}
+export type RevokeScope = { scope: 'daemons' | 'project' } | { scope: 'agent'; agent_id: string }
 export type KillSwitchChange =
   | { scope: 'account' | 'project'; enabled: boolean }
   | { scope: 'agent'; agent_id: string; enabled: boolean }
 
 export const api = {
   me: () => request<UserProfile>('/me'),
+  /** Whether a daemon needs a newer sign-in than this one, because access was revoked. */
+  daemonLogin: () => request<{ sign_in_again: boolean }>('/me/daemon-login'),
   stats: {
     team: (teamId: string, params: { from: number; to: number; agentId?: string }) => {
       const query = new URLSearchParams({ from: String(params.from), to: String(params.to), tz: String(new Date().getTimezoneOffset()) })
@@ -119,6 +127,11 @@ export const api = {
       }),
     delete: (teamId: string) =>
       request<{ ok: boolean }>(`/teams/${teamId}`, { method: 'DELETE' }),
+  },
+  revokeAccess: {
+    get: (teamId: string) => request<AccessStatus>(`/teams/${teamId}/revoke-access`),
+    revoke: (teamId: string, scope: RevokeScope) =>
+      request<AccessStatus>(`/teams/${teamId}/revoke-access`, { method: 'POST', body: JSON.stringify(scope) }),
   },
   killSwitch: {
     get: (teamId: string) => request<KillSwitchState>(`/teams/${teamId}/kill-switch`),

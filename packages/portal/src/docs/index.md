@@ -13,6 +13,7 @@ Select a topic from the sidebar to get started.
 - [System Architecture](/docs/concepts/architecture)
 - [Security](/docs/concepts/security)
 - [Kill Switch](/docs/concepts/kill-switch)
+- [Revoke Access](/docs/concepts/revoke-access)
 - [Inbox & Tasks](/docs/concepts/inbox)
 - [Notes](/docs/concepts/notes)
 - [Conveyor](/docs/concepts/conveyor)

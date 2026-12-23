@@ -10,6 +10,7 @@ import { auth } from '../lib/firebase'
 import { trackEvent } from '../lib/analytics'
 import { api, type Agent, type Task, type Message, type Team, type Member, type MessageAttachment } from '../lib/api'
 import { KillSwitch } from './KillSwitch'
+import { RevokeAccess } from './RevokeAccess'
 import { MessageType } from '../lib/messageTypes'
 import { requestNotificationPermission, notify, STATUS_NOTIF, registerPushToken } from '../lib/notifications'
 import { cn } from '@/lib/utils'
@@ -65,6 +66,7 @@ import {
   Network,
   Settings,
   Power,
+  KeyRound,
   Bot,
   User,
   Users,
@@ -2659,6 +2661,19 @@ export function SettingsView({ teamName, currentTeam, onDelete, onLeave, plan: _
           <ChevronRight className="h-4 w-4 text-muted-foreground" />
         </Link>
 
+        <Link to="/dashboard/settings/revoke-access" className="flex items-center justify-between gap-4 py-4 border-t group">
+          <div className="flex-1">
+            <div className="flex items-center gap-2 text-sm font-semibold group-hover:underline">
+              <KeyRound className="h-4 w-4" />
+              Revoke Access
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Make daemon and agent logins invalid until someone signs in again.
+            </p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        </Link>
+
         {!isOwner && (
           <div className="space-y-4 pt-4 border-t">
             <h3 className="text-lg font-semibold flex items-center gap-2">
@@ -3135,6 +3150,7 @@ export default function Dashboard() {
           <Route path="/memory" element={<Memory teamId={teamId} currentTeam={currentTeam} />} />
           <Route path="/analytics" element={<Analytics teamId={teamId} />} />
           <Route path="/agents" element={<AgentsView teamId={teamId} isMaintainer={isMaintainer} plan={plan} />} />          <Route path="/members" element={<MembersView teamId={teamId} currentTeam={currentTeam} plan={plan} internalUserId={internalUserId} />} />
+          <Route path="/settings/revoke-access" element={<RevokeAccess key={teamId} teamId={teamId} teamName={teamName} />} />
           <Route path="/settings/kill-switch" element={<KillSwitch key={teamId} teamId={teamId} teamName={teamName} />} />
           <Route path="/settings" element={<SettingsView teamName={teamName} currentTeam={currentTeam} onDelete={handleDeleteProject} onLeave={handleLeaveProject} plan={plan} isOwner={isOwner} isMaintainer={isMaintainer} onRefresh={refreshTeams} />} />
         </Routes>

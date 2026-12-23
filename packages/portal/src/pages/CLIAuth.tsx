@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { onAuthStateChanged } from 'firebase/auth'
 import type { User } from 'firebase/auth'
+import { api } from '../lib/api'
 import { auth, signInWithGoogle, signInWithGitHub } from '../lib/firebase'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,14 +36,19 @@ export default function CLIAuth() {
   const [user, setUser] = useState<User | null | false>(null)
   const [error, setError] = useState('')
   const [sent, setSent] = useState(false)
+  const [revoked, setRevoked] = useState(false)
 
   useEffect(() => {
     if (!isSafe) return
     return onAuthStateChanged(auth, (u) => {
       if (u) {
-        // Already logged in — send tokens to daemon via POST, no interaction needed.
-        sendTokens(u)
-          .then(() => setSent(true))
+        // Already logged in — send tokens to daemon via POST, no interaction needed. Unless
+        // access was revoked since: the server then refuses daemons this older sign-in.
+        api.daemonLogin().catch(() => ({ sign_in_again: false }))
+          .then(async ({ sign_in_again }) => {
+            if (sign_in_again) { setRevoked(true); setUser(false) }
+            else { await sendTokens(u); setSent(true) }
+          })
           .catch((e) => {
             setError(e instanceof Error ? e.message : 'Failed to authenticate')
             setUser(false)
@@ -62,7 +68,12 @@ export default function CLIAuth() {
       } else {
         await signInWithGitHub()
       }
-      // onAuthStateChanged will fire and call sendTokens automatically
+      // onAuthStateChanged sends the tokens, but it doesn't fire when the same user signs in again.
+      if (revoked && auth.currentUser) {
+        await auth.currentUser.getIdToken(true)
+        await sendTokens(auth.currentUser)
+        setSent(true)
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Sign-in failed')
       setUser(false)
@@ -119,7 +130,7 @@ export default function CLIAuth() {
         <CardHeader className="space-y-1">
           <CardTitle className="text-2xl font-bold">Sign in to CLI</CardTitle>
           <CardDescription>
-            Authenticating the TaskSquad daemon on your machine
+            {revoked ? 'Access for your daemons was revoked. Sign in again to connect this machine.' : 'Authenticating the TaskSquad daemon on your machine'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
