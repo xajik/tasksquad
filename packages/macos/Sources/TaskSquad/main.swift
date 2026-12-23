@@ -65,6 +65,11 @@ struct TaskSquadApplication: App {
                     }
                     model.updates.start()
                     await model.load()
+                    if model.paths.stoppedByKillSwitch, !model.engineRunning {
+                        // Opening the app must not restart a killed daemon; Start Daemon does.
+                        delegate.startedAtLaunch = true
+                        model.error = "A kill switch stopped the daemon on this Mac. Turn it off in Settings › Kill Switch, then start the daemon."
+                    }
                     if !delegate.startedAtLaunch, model.configuration != nil || startEngineAtLaunch {
                         delegate.startedAtLaunch = true
                         await model.startEngine()

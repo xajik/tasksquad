@@ -33,7 +33,7 @@ public enum DaemonRunner {
         Log.daemonStarting(configuration, version: c.version, email: c.storedEmail())
         // The engine logs its own errors; the app additionally shows them through this callback.
         let engine = DaemonEngine(configuration: configuration, paths: c.paths, tokens: c.tokenProvider(configuration), environment: c.environment,
-                                  appVersion: c.version)
+                                  appVersion: c.version, onKill: { exit(0) })
         do { try await engine.start() } catch { c.printError(error.localizedDescription); return 1 }
         Log.info("Running — waiting for tasks...")
         let executable = URL(fileURLWithPath: CommandLine.arguments.first ?? "tsq").resolvingSymlinksInPath().path

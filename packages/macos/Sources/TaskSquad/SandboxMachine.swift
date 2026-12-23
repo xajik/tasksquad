@@ -341,6 +341,8 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
         """
     }
 
+    static let enableDaemon = "systemctl enable --now tsq && systemctl enable --now tsq-keepalive.timer"
+
     static let supportsSeveralAgents = "tsq --sandbox-support | grep -x multi-agent-v1 >/dev/null"
 
     /// Points the daemon at these agents (by default, all of them) and restarts it. Without a token it keeps the one it has.
@@ -391,6 +393,7 @@ struct SandboxMachine: Codable, Identifiable, Equatable, Sendable {
           systemctl is-active --quiet tsq-autoupdate.timer
         fi
         systemctl is-active --quiet tsq
+        systemctl enable --now tsq-keepalive.timer || true  # a kill switch turns it off
         """
     }
 }

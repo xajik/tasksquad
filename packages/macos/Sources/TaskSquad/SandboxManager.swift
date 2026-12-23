@@ -537,6 +537,8 @@ import TaskSquadPortal
         }
         if action != "Stop" {
             try await runner.start(box, create: false)
+            // A kill switch disables these in the guest; starting the sandbox by hand brings them back.
+            if box.configured { _ = try await runner.check(SandboxMachine.enableDaemon, in: box) }
             if box.configured { try await runner.lima(["autostart", "enable", "--condition=login", box.vm]) }
         }
         try await refresh()

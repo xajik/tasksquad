@@ -18,6 +18,10 @@ public struct TaskSquadPaths: Sendable {
     public var logs: URL { root.appendingPathComponent("logs", isDirectory: true) }
     public var tasks: URL { root.appendingPathComponent("tasks", isDirectory: true) }
     public var lock: URL { root.appendingPathComponent("daemon.lock") }
+    /// Left by either daemon when a kill switch stopped it, until a heartbeat is not told
+    /// to stop (Go: killMarker). The app does not start the daemon by itself meanwhile.
+    public var killMarker: URL { root.appendingPathComponent("killed") }
+    public var stoppedByKillSwitch: Bool { FileManager.default.fileExists(atPath: killMarker.path) }
 
     public func createRoot() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,

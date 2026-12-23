@@ -72,6 +72,9 @@ public actor DaemonEngine {
     private let tmux: TmuxConnection
     private let timing: InteractiveTiming
     private let onError: @Sendable (String) -> Void
+    /// A kill switch stopped this daemon and its sessions are closed: the process must end now.
+    private let onKill: @Sendable () async -> Void
+    private var killed = false
     private var agents: [String: AgentRuntime] = [:]
     private var order: [String] = []
     private var deviceID = ""
@@ -101,11 +104,12 @@ public actor DaemonEngine {
                 environment: [String: String] = ProcessInfo.processInfo.environment,
                 tmux: TmuxConnection = TmuxConnection(), timing: InteractiveTiming = InteractiveTiming(),
                 appVersion: String = "", analytics: Analytics? = nil, relayServerURL: String? = nil,
-                onError: @escaping @Sendable (String) -> Void = { _ in }) {
+                onError: @escaping @Sendable (String) -> Void = { _ in },
+                onKill: @escaping @Sendable () async -> Void = { }) {
         self.configuration = configuration; self.paths = paths
         api = WorkerAPI(baseURL: configuration.server.url, transport: transport)
         self.tokens = tokens ?? Authentication(transport: transport, apiURL: configuration.server.url, firebaseAPIKey: configuration.firebase.apiKey)
-        self.environment = environment; self.tmux = tmux; self.timing = timing; self.onError = onError
+        self.environment = environment; self.tmux = tmux; self.timing = timing; self.onError = onError; self.onKill = onKill
         // Opt-in: [analytics] enabled with an api_key (Go: analytics.Init).
         self.analytics = analytics ?? Analytics(enabled: configuration.analytics.enabled, apiKey: configuration.analytics.apiKey,
                                                 deviceID: (try? paths.deviceID()) ?? "", appVersion: appVersion, transport: transport)
@@ -150,7 +154,7 @@ public actor DaemonEngine {
         order = configuration.agents.map(\.id)
         let poller = BatchPoller(api: api, tokens: tokens, pollInterval: configuration.server.pollInterval,
             entries: { [weak self] in await self?.heartbeatEntries() ?? [] },
-            receive: { [weak self] response in await self?.receive(response) },
+            receive: { [weak self] response in await self?.heartbeat(response) },
             onError: { [weak self] error in self?.onError(error.localizedDescription) }, // BatchPoller logs Go's wording
             track: { [analytics] event, properties in analytics.track(event, properties) })
         self.poller = poller
@@ -324,6 +328,45 @@ public actor DaemonEngine {
             return .object(entry)
         }
     }
+    private func heartbeat(_ response: [JSONValue]) {
+        guard response.contains(where: { $0["kill"] == .bool(true) }) else {
+            try? FileManager.default.removeItem(at: paths.killMarker)
+            return receive(response)
+        }
+        guard running, !killed else { return }
+        killed = true; running = false
+        // Not awaited: the poll loop that called this has to end first.
+        Task { await kill() }
+    }
+
+    /// Ends every session and process this daemon runs, and its run-on-login registration
+    /// (Go: engageKillSwitch).
+    private func kill() async {
+        Log.warn("[kill-switch] Turned on for this agent, project or account — closing all sessions and quitting for good")
+        pullingPaused = true
+        do { try Data().write(to: paths.killMarker) } catch { Log.warn("[kill-switch] \(error.localizedDescription)") }
+        do { try Platform.current.autostart(home: paths.home).disable() }
+        catch { Log.warn("[kill-switch] could not turn off run-on-boot: \(error.localizedDescription)") }
+        await poller?.stop(); poller = nil
+        for task in tasks.values { task.cancel() }
+        await killSessions()
+        // A task that was starting may only have its session now, and a cancelled
+        // process has this long before it is killed (NativeProcess).
+        let deadline = ContinuousClock.now + .seconds(4)
+        repeat { try? await Task.sleep(for: .milliseconds(500)) } while !tasks.isEmpty && ContinuousClock.now < deadline
+        await killSessions()
+        Log.warn("[kill-switch] Daemon stopped. Turn the kill switch off, then start it yourself.")
+        await onKill()
+    }
+
+    /// Every session TaskSquad started, and no other tmux session of the user.
+    private func killSessions() async {
+        let names = (try? await tmux.run(["list-sessions", "-F", "#{session_name}"])) ?? "" // no server: none
+        for name in names.split(separator: "\n") where name.hasPrefix("tsq-") {
+            if (try? await tmux.run(["kill-session", "-t", "=" + name])) != nil { Log.info("[kill-switch] closed \(name)") }
+        }
+    }
+
     private func receive(_ response: [JSONValue]) {
         guard running else { return }
         for item in response {
