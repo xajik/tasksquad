@@ -27,6 +27,7 @@ import * as tags       from './routes/tags.js'
 import * as download   from './routes/download.js'
 import * as mobileAuth from './routes/mobile-auth.js'
 import * as stats      from './routes/stats.js'
+import * as killSwitch from './routes/kill-switch.js'
 import { runRollups }  from './cron/rollup.js'
 import type { Env, AuthContext, DaemonContext } from './types.js'
 
@@ -55,8 +56,13 @@ function libraryRoute(handler: FirebaseHandler, table: 'skills' | 'commands' | '
   return async (req: IRequest, env: Env, ctx: ExecutionContext) => {
     const box = await sandboxAuth(req as Request, env)
     if (box instanceof Response) return box
-    if (!box) return firebaseRoute(handler)(req, env, ctx)
     const url = new URL(req.url)
+    // Only daemons send agent_id here.
+    const agentId = url.searchParams.get('agent_id')
+    if (!box) return firebaseRoute(async (req, env, ctx, auth) =>
+      agentId && await killSwitch.killSwitchOn(env.DB, auth.userId, [agentId])
+        ? err('kill_switch', 403) : handler(req, env, ctx, auth))(req, env, ctx)
+    if (await killSwitch.killSwitchOn(env.DB, box.userId, box.agentIds)) return err('kill_switch', 403)
     if (url.pathname.startsWith('/daemon/user/')) {
       if (!box.agentIds.includes(url.searchParams.get('agent_id') ?? '')) return err('forbidden', 403)
     } else {
@@ -86,6 +92,7 @@ function daemonRoute(handler: DaemonHandler) {
     if (d instanceof Response) return d
     if (d.tokenId && (handler === daemon.supervisorReport ||
         handler === dream.claim)) return err('forbidden', 403)
+    if (await killSwitch.killSwitchOn(env.DB, d.userId, [d.agentId])) return err('kill_switch', 403)
     return handler(req as Request, env, ctx, d)
   }
 }
@@ -126,6 +133,8 @@ router.get('/teams', firebaseRoute(teams.list))
 router.post('/teams',                    firebaseRoute(teams.create))
 router.patch('/teams/:teamId',           firebaseRoute(teams.updateSettings))
 router.delete('/teams/:teamId',          firebaseRoute(teams.deactivate))
+router.get ('/teams/:teamId/kill-switch',          firebaseRoute(killSwitch.handle))
+router.put ('/teams/:teamId/kill-switch',          firebaseRoute(killSwitch.handle))
 router.get ('/teams/:teamId/members',              firebaseRoute(teams.listMembers))
 router.post('/teams/:teamId/members',              firebaseRoute(teams.addMember))
 router.delete('/teams/:teamId/members/:userId',    firebaseRoute(teams.removeMember))

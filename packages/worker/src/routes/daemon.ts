@@ -6,6 +6,7 @@ import { ulid } from 'ulidx'
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { closeStepsFor, isSandboxed } from './sandboxes.js'
+import { killSwitchOn, stopAgentStatements } from './kill-switch.js'
 import { json, err, sandboxAuth, withDaemonBatchAuth, withFirebaseAuth } from '../auth.js'
 import type { Env, DaemonContext } from '../types.js'
 import { importMasterKey, unwrapDEK, exportKey } from '../crypto.js'
@@ -494,6 +495,15 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
   const contexts = await withDaemonBatchAuth(req, requested, env)
   if (contexts instanceof Response) return contexts
   if (contexts.some((c, i) => c.tokenId && original[i].daemon_device !== c.tokenId)) return err('wrong_device', 403)
+  // Before the rate limit and the ETag: a daemon that has just started must stop too.
+  const own = original.filter((_, i) => !contexts[i].reserved)
+  if (await killSwitchOn(env.DB, contexts[0].userId, requested, own.map(e => e.id))) {
+    const now = Date.now()
+    const statements = own.flatMap(e => stopAgentStatements(env.DB, e.id, e.daemon_device, now))
+    if (statements.length) await env.DB.batch(statements)
+    // A daemon that doesn't know `kill` still obeys `reset`: it ends its sessions and gets no work.
+    return json({ agents: requested.map(id => ({ agent_id: id, ok: true, kill: true, reset: true, stop_pulling: true })) })
+  }
   // Old hosts may still poll several agents. Preserve response positions while
   // excluding reassigned agents from all state updates and task delivery.
   const blocked = (id: string) => ({ agent_id: id, ok: true, stop_pulling: true })
