@@ -4,7 +4,24 @@ import type { Env, AuthContext, DaemonContext } from './types.js'
 import { authFailureResponse } from './middleware/rateLimit.js'
 
 const CLI_TOKEN_PREFIX = 'tsq_cli_'
+// Tokens of daemons, `tsq` and the native Mac app. Others belong to the iOS app and MCP.
+const DAEMON_LABEL = 'CLI'
+const ACCESS_REVOKED = 'access_revoked'
 const CLI_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000 // 90 days
+
+const isRevoked = (signedInAt: number, revokedAt: number | null | undefined) => !!revokedAt && signedInAt < revokedAt
+
+/** Refuses a login from before the user revoked their daemons (revoke-access.ts). */
+export async function daemonsRevoked(env: Env, auth: AuthContext): Promise<Response | null> {
+  const row = await env.DB.prepare('SELECT daemons_revoked_at FROM users WHERE id=?').bind(auth.userId).first<{ daemons_revoked_at: number | null }>()
+  return isRevoked(auth.signedInAt, row?.daemons_revoked_at) ? err(ACCESS_REVOKED, 401) : null
+}
+
+/** The same, and also refuses a login from before access to this agent was revoked. */
+export async function agentRevoked(env: Env, auth: AuthContext, agentId: string): Promise<Response | null> {
+  const row = await env.DB.prepare('SELECT access_revoked_at FROM agents WHERE id=?').bind(agentId).first<{ access_revoked_at: number | null }>()
+  return isRevoked(auth.signedInAt, row?.access_revoked_at) ? err(ACCESS_REVOKED, 403) : daemonsRevoked(env, auth)
+}
 
 function getAuth(env: Env): CloudFireAuth {
   const serviceAccount = JSON.parse(atob(env.FIREBASE_SERVICE_ACCOUNT_KEY))
@@ -30,7 +47,7 @@ export async function withFirebaseAuth(
     return withUserTokenAuth(req, token, env)
   }
 
-  let decoded: { uid?: string; sub?: string; email?: string }
+  let decoded: { uid?: string; sub?: string; email?: string; auth_time?: number }
 
   try {
     const auth = getAuth(env)
@@ -52,18 +69,19 @@ export async function withFirebaseAuth(
   })
   const email = decoded.email ?? ''
   const { id: userId, plan } = await upsertUser(env.DB, firebaseUid, email)
-  return { uid: firebaseUid, email, userId, plan }
+  return { uid: firebaseUid, email, userId, plan, signedInAt: (decoded.auth_time ?? 0) * 1000 }
 }
 
 // withUserTokenAuth validates a tsq_cli_* token stored in user_cli_tokens.
 async function withUserTokenAuth(req: Request, token: string, env: Env): Promise<AuthContext | Response> {
   const hash = await sha256(token)
   const row = await env.DB.prepare(`
-    SELECT t.id, t.user_id, t.expires_at, u.firebase_uid, u.email, u.plan
+    SELECT t.id, t.user_id, t.expires_at, t.label, COALESCE(t.signed_in_at, t.created_at) AS signed_in_at,
+      u.firebase_uid, u.email, u.plan, u.daemons_revoked_at
     FROM user_cli_tokens t
     JOIN users u ON u.id = t.user_id
     WHERE t.token_hash = ?
-  `).bind(hash).first<{ id: string; user_id: string; expires_at: number; firebase_uid: string; email: string; plan: string }>()
+  `).bind(hash).first<{ id: string; user_id: string; expires_at: number; label: string; signed_in_at: number; firebase_uid: string; email: string; plan: string; daemons_revoked_at: number | null }>()
 
   if (!row) {
     console.warn('[auth] CLI token not found — invalid or revoked')
@@ -85,6 +103,11 @@ async function withUserTokenAuth(req: Request, token: string, env: Env): Promise
     })
   }
 
+  // A daemon's token is worth nothing after a revocation. A heartbeat goes on, so that a kill
+  // switch still reaches the daemon; withDaemonBatchAuth refuses it otherwise.
+  if (row.label === DAEMON_LABEL && isRevoked(row.signed_in_at, row.daemons_revoked_at)
+      && new URL(req.url).pathname !== '/daemon/heartbeat/batch') return err(ACCESS_REVOKED, 401)
+
   // Update last_used without blocking the response.
   env.DB.prepare('UPDATE user_cli_tokens SET last_used = ? WHERE id = ?')
     .bind(Date.now(), row.id).run().catch(() => {})
@@ -94,6 +117,7 @@ async function withUserTokenAuth(req: Request, token: string, env: Env): Promise
     email: row.email,
     userId: row.user_id,
     plan: row.plan === 'pro' ? 'pro' : 'free',
+    signedInAt: row.signed_in_at,
   }
 }
 
@@ -102,7 +126,8 @@ async function withUserTokenAuth(req: Request, token: string, env: Env): Promise
 export async function mintCliToken(
   env: Env,
   userId: string,
-  label = 'CLI',
+  signedInAt = Date.now(),
+  label = DAEMON_LABEL,
   ttlMs = CLI_TOKEN_TTL_MS
 ): Promise<{ token: string; expiresAt: number }> {
   const randomBytes = new Uint8Array(32)
@@ -115,8 +140,8 @@ export async function mintCliToken(
   const expiresAt = Date.now() + ttlMs
 
   await env.DB.prepare(
-    'INSERT INTO user_cli_tokens (id, user_id, token_hash, label, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).bind(id, userId, hash, label, expiresAt, Date.now()).run()
+    'INSERT INTO user_cli_tokens (id, user_id, token_hash, label, expires_at, created_at, signed_in_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).bind(id, userId, hash, label, expiresAt, Date.now(), signedInAt).run()
 
   console.log(`[auth] minted CLI token for user ${userId}, expires ${new Date(expiresAt).toISOString()}`)
   return { token: raw, expiresAt }
@@ -139,19 +164,25 @@ async function upsertUser(db: D1Database, firebaseUid: string, email: string): P
   return { id, plan: 'free' }
 }
 
-export type SandboxContext = Omit<DaemonContext, 'agentId'> & { agentIds: string[] }
+export type SandboxContext = Omit<DaemonContext, 'agentId'> & { agentIds: string[]; revokedIds: string[] }
 
-// A sandbox's credential stands for every agent in it.
+// A sandbox's credential stands for every agent in it whose access was not revoked since.
+// If its owner revoked their daemons, only a heartbeat gets through, marked `revoked`.
 export async function sandboxAuth(req: Request, env: Env): Promise<SandboxContext | Response | null> {
   const header = req.headers.get('Authorization')
   if (!header?.startsWith('Bearer tsq_box_')) return null
-  const { results } = await env.DB.prepare(`SELECT a.id,a.team_id,a.sandbox_id,a.sandbox_owner FROM agents a
+  const { results } = await env.DB.prepare(`SELECT a.id,a.team_id,a.sandbox_id,a.sandbox_owner,
+      COALESCE(a.sandbox_token_at,0) AS token_at,a.access_revoked_at,u.daemons_revoked_at FROM agents a
+    JOIN users u ON u.id=a.sandbox_owner
     JOIN team_members m ON a.team_id=m.team_id AND a.sandbox_owner=m.user_id
     WHERE a.sandbox_hash=? AND m.role IN ('owner','maintainer')`)
-    .bind(await sha256(header.slice(7))).all<{ id: string, team_id: string, sandbox_id: string, sandbox_owner: string }>()
+    .bind(await sha256(header.slice(7))).all<{ id: string, team_id: string, sandbox_id: string, sandbox_owner: string, token_at: number, access_revoked_at: number | null, daemons_revoked_at: number | null }>()
   const row = results[0]
   if (!row) return err('invalid_token', 401)
-  return { agentIds: results.map(r => r.id), teamId: row.team_id, userId: row.sandbox_owner, tokenId: row.sandbox_id }
+  const revoked = results.some(r => isRevoked(r.token_at, r.daemons_revoked_at))
+  if (revoked && new URL(req.url).pathname !== '/daemon/heartbeat/batch') return err(ACCESS_REVOKED, 401)
+  const [open, revokedIds] = [false, true].map(want => results.filter(r => isRevoked(r.token_at, r.access_revoked_at) === want).map(r => r.id))
+  return { agentIds: open, revokedIds, revoked, teamId: row.team_id, userId: row.sandbox_owner, tokenId: row.sandbox_id }
 }
 
 // withDaemonAgentAuth authenticates a daemon request using a Firebase ID token
@@ -164,8 +195,9 @@ export async function withDaemonAgentAuth(
   const box = await sandboxAuth(req, env)
   if (box instanceof Response) return box
   if (box) {
-    const { agentIds, ...rest } = box
+    const { agentIds, revokedIds, ...rest } = box
     const agentId = req.headers.get('X-TSQ-Agent')
+    if (agentId && revokedIds.includes(agentId)) return err(ACCESS_REVOKED, 403)
     return agentId && agentIds.includes(agentId) ? { ...rest, agentId } : err('forbidden', 403)
   }
   const firebaseResult = await withFirebaseAuth(req, env)
@@ -182,13 +214,14 @@ export async function withDaemonAgentAuth(
   // Verify the agent belongs to a team the user is a member of.
   const row = await env.DB
     .prepare(`
-      SELECT a.team_id
+      SELECT a.team_id, a.access_revoked_at, u.daemons_revoked_at
       FROM agents a
       JOIN team_members m ON m.team_id = a.team_id
+      JOIN users u ON u.id = m.user_id
       WHERE a.id = ? AND m.user_id = ? AND a.sandbox_id IS NULL
     `)
     .bind(agentId, firebaseResult.userId)
-    .first<{ team_id: string }>()
+    .first<{ team_id: string; access_revoked_at: number | null; daemons_revoked_at: number | null }>()
 
   if (!row) {
     return new Response(JSON.stringify({ error: 'forbidden' }), {
@@ -196,6 +229,9 @@ export async function withDaemonAgentAuth(
       headers: { 'Content-Type': 'application/json' },
     })
   }
+
+  if (isRevoked(firebaseResult.signedInAt, row.daemons_revoked_at)) return err(ACCESS_REVOKED, 401)
+  if (isRevoked(firebaseResult.signedInAt, row.access_revoked_at)) return err(ACCESS_REVOKED, 403)
 
   return { teamId: row.team_id, agentId, userId: firebaseResult.userId, tokenId: '' }
 }
@@ -212,8 +248,8 @@ export async function withDaemonBatchAuth(
   if (box) {
     // An agent that was deleted or removed from the sandbox stays in its config until the daemon
     // restarts. Tell that one to stop, without taking the others offline.
-    const { agentIds: members, ...rest } = box
-    if (!agentIds.some(id => members.includes(id))) return err('forbidden', 403)
+    const { agentIds: members, revokedIds, ...rest } = box
+    if (!agentIds.some(id => members.includes(id) || revokedIds.includes(id))) return err('forbidden', 403)
     return agentIds.map(agentId => ({ ...rest, agentId, reserved: !members.includes(agentId) }))
   }
   const firebaseResult = await withFirebaseAuth(req, env)
@@ -230,16 +266,16 @@ export async function withDaemonBatchAuth(
   const batchResults = await env.DB.batch(
     agentIds.map(id =>
       env.DB.prepare(`
-        SELECT a.id, a.team_id, a.sandbox_id
+        SELECT a.id, a.team_id, a.sandbox_id, a.access_revoked_at, u.daemons_revoked_at
         FROM agents a
         JOIN team_members m ON m.team_id = a.team_id
+        JOIN users u ON u.id = m.user_id
         WHERE a.id = ? AND m.user_id = ?
       `).bind(id, firebaseResult.userId)
     )
   )
-  const rows = batchResults.map(r =>
-    (r.results[0] as { id: string; team_id: string; sandbox_id: string | null } | undefined)
-  )
+  type Row = { id: string; team_id: string; sandbox_id: string | null; access_revoked_at: number | null; daemons_revoked_at: number | null }
+  const rows = batchResults.map(r => r.results[0] as Row | undefined)
 
   if (rows.some(r => !r)) {
     return new Response(JSON.stringify({ error: 'forbidden' }), {
@@ -248,8 +284,9 @@ export async function withDaemonBatchAuth(
     })
   }
 
-  return (rows as { id: string; team_id: string; sandbox_id: string | null }[]).map(r => ({
-    reserved: !!r.sandbox_id,
+  return (rows as Row[]).map(r => ({
+    reserved: !!r.sandbox_id || isRevoked(firebaseResult.signedInAt, r.access_revoked_at),
+    revoked: isRevoked(firebaseResult.signedInAt, r.daemons_revoked_at),
     teamId: r.team_id,
     agentId: r.id,
     userId: firebaseResult.userId,
@@ -286,12 +323,12 @@ export async function revokeCliToken(req: Request, env: Env): Promise<Response> 
 export async function verifyTokenString(token: string, env: Env): Promise<AuthContext | null> {
   try {
     const auth = getAuth(env)
-    const decoded = await auth.verifyIdToken(token) as { uid?: string; sub?: string; email?: string }
+    const decoded = await auth.verifyIdToken(token) as { uid?: string; sub?: string; email?: string; auth_time?: number }
     const firebaseUid = decoded.uid ?? decoded.sub ?? ''
     if (!firebaseUid) return null
     const email = decoded.email ?? ''
     const { id: userId, plan } = await upsertUser(env.DB, firebaseUid, email)
-    return { uid: firebaseUid, email, userId, plan }
+    return { uid: firebaseUid, email, userId, plan, signedInAt: (decoded.auth_time ?? 0) * 1000 }
   } catch {
     return null
   }

@@ -69,7 +69,7 @@ class FakeDB {
 }
 
 function auth(userId: string): AuthContext {
-  return { uid: `fb-${userId}`, email: `${userId}@example.com`, userId, plan: 'free' }
+  return { uid: `fb-${userId}`, email: `${userId}@example.com`, userId, plan: 'free', signedInAt: 0 }
 }
 
 function env(db: FakeDB): Env {

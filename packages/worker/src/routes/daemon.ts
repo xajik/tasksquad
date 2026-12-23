@@ -7,7 +7,7 @@ import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { closeStepsFor, isSandboxed } from './sandboxes.js'
 import { killSwitchOn, stopAgentStatements } from './kill-switch.js'
-import { json, err, sandboxAuth, withDaemonBatchAuth, withFirebaseAuth } from '../auth.js'
+import { daemonsRevoked, json, err, sandboxAuth, withDaemonBatchAuth, withFirebaseAuth } from '../auth.js'
 import type { Env, DaemonContext } from '../types.js'
 import { importMasterKey, unwrapDEK, exportKey } from '../crypto.js'
 import { sendFCMNotification } from '../fcm.js'
@@ -504,6 +504,7 @@ export async function batchHeartbeat(req: Request, env: Env, _ctx: unknown): Pro
     // A daemon that doesn't know `kill` still obeys `reset`: it ends its sessions and gets no work.
     return json({ agents: requested.map(id => ({ agent_id: id, ok: true, kill: true, reset: true, stop_pulling: true })) })
   }
+  if (contexts.some(c => c.revoked)) return err('access_revoked', 401)
   // Old hosts may still poll several agents. Preserve response positions while
   // excluding reassigned agents from all state updates and task delivery.
   const blocked = (id: string) => ({ agent_id: id, ok: true, stop_pulling: true })
@@ -1322,6 +1323,8 @@ export async function supervisorReport(req: Request, env: Env, _ctx: unknown, da
 export async function userAgents(req: Request, env: Env, _ctx: unknown): Promise<Response> {
   const firebaseResult = await withFirebaseAuth(req, env)
   if (firebaseResult instanceof Response) return firebaseResult
+  const revoked = await daemonsRevoked(env, firebaseResult)
+  if (revoked) return revoked
 
   const { results: agents } = await env.DB
     .prepare(`
@@ -1359,6 +1362,8 @@ export async function sessionState(req: Request, env: Env, _ctx: unknown): Promi
   if (box instanceof Response) return box
   const authResult = box ?? await withFirebaseAuth(req, env)
   if (authResult instanceof Response) return authResult
+  const revoked = 'signedInAt' in authResult ? await daemonsRevoked(env, authResult) : null
+  if (revoked) return revoked
   if (box && sessions.length > 98) return err('invalid_sessions', 400)
 
   const placeholders = sessions.map(() => '?').join(',')

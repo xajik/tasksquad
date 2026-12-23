@@ -172,7 +172,7 @@ function makeEnv(db: FakeDB): Env {
   return { DB: db as unknown as D1Database } as unknown as Env
 }
 
-const AUTH: AuthContext = { uid: 'fb-1', email: 'user@example.com', userId: 'user-1', plan: 'free' }
+const AUTH: AuthContext = { uid: 'fb-1', email: 'user@example.com', userId: 'user-1', plan: 'free', signedInAt: 0 }
 const DAEMON: DaemonContext = { teamId: 'team-1', agentId: 'agent-1', userId: 'user-1', tokenId: '' }
 
 let db: FakeDB

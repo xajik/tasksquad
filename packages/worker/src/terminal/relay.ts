@@ -60,6 +60,7 @@ export function statusFrame(text: string, live: boolean): string {
 
 export class TerminalRelay implements DurableObject {
   private daemonWs: WebSocket | null = null
+  private daemonUser: string | null = null
   private viewers: Set<WebSocket> = new Set()
   private statusViewers: Set<WebSocket> = new Set()
   private status = ''
@@ -81,6 +82,16 @@ export class TerminalRelay implements DurableObject {
     if (url.pathname === '/internal/push' && request.method === 'POST') {
       return this.push(request)
     }
+    // The daemon's access was revoked: on this agent, or with ?user= on that user's daemons. Viewers stay, as when a daemon goes offline.
+    if (url.pathname === '/internal/close' && request.method === 'POST') {
+      const user = url.searchParams.get('user')
+      const ws = this.daemonWs
+      if (!ws || (user && user !== this.daemonUser)) return Response.json({ closed: false })
+      this.daemonWs = null
+      this.setStatus('')
+      try { ws.close(1008, 'access_revoked') } catch { /* already closed */ }
+      return Response.json({ closed: true })
+    }
 
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected WebSocket upgrade', { status: 426 })
@@ -92,6 +103,7 @@ export class TerminalRelay implements DurableObject {
 
     if (isDaemon) {
       this.daemonWs = server
+      this.daemonUser = request.headers.get('X-TSQ-User')
 
       server.addEventListener('message', (e) => {
         const data = e.data as ArrayBuffer | string

@@ -39,9 +39,9 @@ export async function createCode(req: Request, env: Env, _ctx: unknown, auth: Au
   const now = Date.now()
   await env.DB.prepare(`DELETE FROM mobile_authorization_codes WHERE expires_at <= ? OR consumed_at IS NOT NULL`).bind(now).run()
   await env.DB.prepare(`
-    INSERT INTO mobile_authorization_codes (code_hash, user_id, code_challenge, expires_at, created_at)
-    VALUES (?, ?, ?, ?, ?)
-  `).bind(await sha256(code), auth.userId, body.code_challenge, now + CODE_TTL_MS, now).run()
+    INSERT INTO mobile_authorization_codes (code_hash, user_id, code_challenge, expires_at, created_at, signed_in_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).bind(await sha256(code), auth.userId, body.code_challenge, now + CODE_TTL_MS, now, auth.signedInAt).run()
   return json({ code, expires_at: now + CODE_TTL_MS })
 }
 
@@ -56,12 +56,12 @@ export async function exchangeCode(req: Request, env: Env): Promise<Response> {
     UPDATE mobile_authorization_codes
     SET consumed_at = ?
     WHERE code_hash = ? AND code_challenge = ? AND consumed_at IS NULL AND expires_at > ?
-    RETURNING user_id
-  `).bind(now, await sha256(body.code), challenge, now).first<{ user_id: string }>()
+    RETURNING user_id, signed_in_at
+  `).bind(now, await sha256(body.code), challenge, now).first<{ user_id: string; signed_in_at: number | null }>()
   if (!row) return (await authFailureResponse(req, env)) ?? err('invalid_authorization_code', 401)
 
   // Mobile access uses the existing revocable user-token table, with a shorter
   // lifetime and a distinct label. The app revokes it on logout.
-  const minted = await mintCliToken(env, row.user_id, body.client === 'mcp' ? 'MCP' : 'iOS Portal', MOBILE_TOKEN_TTL_MS)
+  const minted = await mintCliToken(env, row.user_id, row.signed_in_at ?? 0, body.client === 'mcp' ? 'MCP' : 'iOS Portal', MOBILE_TOKEN_TTL_MS)
   return json({ token: minted.token, expires_at: minted.expiresAt })
 }

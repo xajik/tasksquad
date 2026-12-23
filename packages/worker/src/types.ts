@@ -43,10 +43,14 @@ export interface AuthContext {
   email: string
   userId: string
   plan: 'free' | 'pro'
+  /** When the person signed in, in ms; renewing a token does not change it. Compared with revocations (revoke-access.ts). */
+  signedInAt: number
 }
 
 export interface DaemonContext {
   reserved?: boolean
+  /** The login was revoked: only a kill may still be answered. */
+  revoked?: boolean
   teamId: string
   agentId: string
   // The user whose token authenticated the daemon request.

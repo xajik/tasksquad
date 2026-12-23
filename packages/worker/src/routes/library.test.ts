@@ -78,7 +78,7 @@ class FakeDB {
   }
 }
 
-const user = (userId: string): AuthContext => ({ uid: `fb-${userId}`, email: `${userId}@example.com`, userId, plan: 'free' })
+const user = (userId: string): AuthContext => ({ uid: `fb-${userId}`, email: `${userId}@example.com`, userId, plan: 'free', signedInAt: 0 })
 const env = (db: FakeDB) => ({ DB: db as unknown as D1Database } as unknown as Env)
 const send = (path: string, method: string, body?: unknown) =>
   new Request(`https://api.example.com${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })

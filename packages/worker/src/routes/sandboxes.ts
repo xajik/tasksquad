@@ -1,4 +1,4 @@
-import { err, json, sha256 } from '../auth.js'
+import { agentRevoked, err, json, sha256 } from '../auth.js'
 import type { AuthContext, Env } from '../types.js'
 import { detachLostSessions } from './daemon.js'
 
@@ -51,11 +51,14 @@ export async function manage(req: Request, env: Env, _: unknown, auth: AuthConte
     ])
     return json({ ok: true })
   }
+  // Connecting hands out a credential, so a login from before access was revoked may not.
+  const revoked = await agentRevoked(env, auth, agent)
+  if (revoked) return revoked
   const takeover = body?.takeover === true ? 1 : 0
   if (body?.join === true) {
     // Adds an agent to a sandbox that already runs others. It takes over their credential, so they stay connected.
     const joined = await env.DB.prepare(`UPDATE agents SET sandbox_id=?1,sandbox_owner=?2,sandbox_seen=NULL,
-      sandbox_hash=(SELECT s.sandbox_hash FROM agents s WHERE s.sandbox_id=?1 AND s.sandbox_owner=?2 AND s.team_id=?4 LIMIT 1)
+      (sandbox_hash,sandbox_token_at)=(SELECT s.sandbox_hash,s.sandbox_token_at FROM agents s WHERE s.sandbox_id=?1 AND s.sandbox_owner=?2 AND s.team_id=?4 LIMIT 1)
       WHERE id=?3 AND team_id=?4
       AND EXISTS (SELECT 1 FROM agents s WHERE s.sandbox_id=?1 AND s.sandbox_owner=?2 AND s.team_id=?4)
       AND ((${available.replace('?', '?5')} AND (last_seen IS NULL OR ?6=1)) OR (sandbox_id=?1 AND sandbox_owner=?2))`)
@@ -66,17 +69,18 @@ export async function manage(req: Request, env: Env, _: unknown, auth: AuthConte
   // for every agent in the sandbox at once. A new agent only gets into an occupied sandbox by joining.
   const token = 'tsq_box_' + crypto.randomUUID() + crypto.randomUUID()
   const hash = await sha256(token)
+  const now = Date.now()
   const [claim] = await env.DB.batch([
-    env.DB.prepare(`UPDATE agents SET sandbox_id=?1,sandbox_owner=?2,sandbox_hash=?7,sandbox_seen=NULL
+    env.DB.prepare(`UPDATE agents SET sandbox_id=?1,sandbox_owner=?2,sandbox_hash=?7,sandbox_token_at=?8,sandbox_seen=NULL
       WHERE id=?3 AND team_id=?4
       AND ((${available.replace('?', '?5')} AND (last_seen IS NULL OR ?6=1)
           AND NOT EXISTS (SELECT 1 FROM agents s WHERE s.sandbox_id=?1))
         OR (sandbox_id=?1 AND sandbox_owner=?2))`)
-      .bind(device, auth.userId, agent, team, cutoff, takeover, hash),
-    env.DB.prepare(`UPDATE agents SET sandbox_hash=?1,sandbox_seen=NULL
+      .bind(device, auth.userId, agent, team, cutoff, takeover, hash, now),
+    env.DB.prepare(`UPDATE agents SET sandbox_hash=?1,sandbox_token_at=?6,sandbox_seen=NULL
       WHERE sandbox_id=?2 AND sandbox_owner=?3 AND team_id=?4 AND id<>?5
       AND EXISTS (SELECT 1 FROM agents s WHERE s.id=?5 AND s.sandbox_hash=?1)`)
-      .bind(hash, device, auth.userId, team, agent),
+      .bind(hash, device, auth.userId, team, agent, now),
   ])
   if (!claim.meta.changes) return err('agent_unavailable', 409)
   return new Response(JSON.stringify({ token }), {

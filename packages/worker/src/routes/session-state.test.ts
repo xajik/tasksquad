@@ -6,7 +6,7 @@ vi.mock('../auth.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../auth.js')>()
   return {
     ...actual,
-    withFirebaseAuth: async (): Promise<AuthContext> => ({ uid: 'fb-a', email: 'a@example.com', userId: 'user-a', plan: 'free' }),
+    withFirebaseAuth: async (): Promise<AuthContext> => ({ uid: 'fb-a', email: 'a@example.com', userId: 'user-a', plan: 'free', signedInAt: 0 }),
   }
 })
 
@@ -29,6 +29,7 @@ const MEMBERS = [{ team_id: 'team-a', user_id: 'user-a' }, { team_id: 'team-b', 
 const db = {
   prepare(sql: string) {
     const s = norm(sql)
+    if (s.startsWith('SELECT daemons_revoked_at FROM users')) return { bind: () => ({ first: async () => null }) }
     if (!s.includes('JOIN team_members m ON m.team_id = a.team_id AND m.user_id = ?')) {
       throw new Error(`FakeDB: session state query is not scoped to the caller: ${s}`)
     }

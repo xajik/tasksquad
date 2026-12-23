@@ -6,6 +6,15 @@ export async function getMe(_req: Request, _env: Env, _ctx: unknown, auth: AuthC
   return json({ id: auth.userId, email: auth.email, plan: auth.plan })
 }
 
+// GET /me/daemon-login: whether the caller's sign-in is recent enough for a daemon. The portal's
+// /auth/cli page asks for a new one if access was revoked since.
+export async function daemonLogin(_req: Request, env: Env, _ctx: unknown, auth: AuthContext): Promise<Response> {
+  const row = await env.DB.prepare(`SELECT MAX(at) AS at FROM (SELECT daemons_revoked_at AS at FROM users WHERE id=?1
+    UNION ALL SELECT a.access_revoked_at FROM agents a JOIN team_members m ON m.team_id=a.team_id WHERE m.user_id=?1)`)
+    .bind(auth.userId).first<{ at: number | null }>()
+  return json({ sign_in_again: !!row?.at && auth.signedInAt < row.at })
+}
+
 export async function savePushToken(req: Request, env: Env, _ctx: unknown, auth: AuthContext): Promise<Response> {
   const body = await req.json<{ token?: string }>().catch(() => ({} as { token?: string }))
   if (!body.token) return err('token_required', 400)

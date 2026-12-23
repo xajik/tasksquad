@@ -66,7 +66,7 @@ describe('unpackSkill', () => {
 describe('skill files in D1', () => {
   let mf: Miniflare
   let env: Env
-  const auth: AuthContext = { uid: 'u', email: 'u@example.com', userId: 'u1', plan: 'free' }
+  const auth: AuthContext = { uid: 'u', email: 'u@example.com', userId: 'u1', plan: 'free', signedInAt: 0 }
   const daemon: DaemonContext = { teamId: 't1', agentId: 'a1', userId: 'u1', tokenId: '' }
   const call = (path: string, method = 'GET', body?: unknown, headers?: Record<string, string>) =>
     new Request(`https://api.example.com${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })

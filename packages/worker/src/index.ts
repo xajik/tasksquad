@@ -1,6 +1,6 @@
 import * as sandboxes from './routes/sandboxes.js'
 import { Router, IRequest } from 'itty-router'
-import { sandboxAuth, withFirebaseAuth, withDaemonAgentAuth, mintCliToken, revokeCliToken, err, json } from './auth.js'
+import { agentRevoked, daemonsRevoked, sandboxAuth, withFirebaseAuth, withDaemonAgentAuth, mintCliToken, revokeCliToken, err, json } from './auth.js'
 export { GraphCoordinator } from './graph/coordinator.js'
 export { TerminalRelay } from './terminal/relay.js'
 export { AuthLimiter } from './middleware/authLimiter.js'
@@ -28,6 +28,7 @@ import * as download   from './routes/download.js'
 import * as mobileAuth from './routes/mobile-auth.js'
 import * as stats      from './routes/stats.js'
 import * as killSwitch from './routes/kill-switch.js'
+import * as revokeAccess from './routes/revoke-access.js'
 import { runRollups }  from './cron/rollup.js'
 import type { Env, AuthContext, DaemonContext } from './types.js'
 
@@ -59,9 +60,11 @@ function libraryRoute(handler: FirebaseHandler, table: 'skills' | 'commands' | '
     const url = new URL(req.url)
     // Only daemons send agent_id here.
     const agentId = url.searchParams.get('agent_id')
-    if (!box) return firebaseRoute(async (req, env, ctx, auth) =>
-      agentId && await killSwitch.killSwitchOn(env.DB, auth.userId, [agentId])
-        ? err('kill_switch', 403) : handler(req, env, ctx, auth))(req, env, ctx)
+    if (!box) return firebaseRoute(async (req, env, ctx, auth) => {
+      if (agentId && await killSwitch.killSwitchOn(env.DB, auth.userId, [agentId])) return err('kill_switch', 403)
+      const revoked = agentId ? await agentRevoked(env, auth, agentId) : await daemonsRevoked(env, auth)
+      return revoked ?? handler(req, env, ctx, auth)
+    })(req, env, ctx)
     if (await killSwitch.killSwitchOn(env.DB, box.userId, box.agentIds)) return err('kill_switch', 403)
     if (url.pathname.startsWith('/daemon/user/')) {
       if (!box.agentIds.includes(url.searchParams.get('agent_id') ?? '')) return err('forbidden', 403)
@@ -71,7 +74,7 @@ function libraryRoute(handler: FirebaseHandler, table: 'skills' | 'commands' | '
         .bind(url.pathname.split('/').pop(), box.teamId).first()
       if (!accessible) return err('not_found', 404)
     }
-    return handler(req as Request, env, ctx, { userId: box.userId, uid: '', email: '', plan: 'free' })
+    return handler(req as Request, env, ctx, { userId: box.userId, uid: '', email: '', plan: 'free', signedInAt: 0 })
   }
 }
 
@@ -110,7 +113,10 @@ router.options('*', (req: IRequest, env: Env) => new Response(null, { status: 20
 router.post('/auth/cli-token', firebaseRoute(async (_req, env, _ctx, auth) => {
   const rateCheck = await checkCliTokenRateLimit(env, auth.userId)
   if (rateCheck) return rateCheck
-  const { token, expiresAt } = await mintCliToken(env, auth.userId)
+  // Otherwise a daemon would renew its own login after it was revoked.
+  const revoked = await daemonsRevoked(env, auth)
+  if (revoked) return revoked
+  const { token, expiresAt } = await mintCliToken(env, auth.userId, auth.signedInAt)
   return json({ token, expires_at: expiresAt, expires_in: 90 * 24 * 3600 })
 }))
 router.post('/mobile/authorization/codes', firebaseRoute(mobileAuth.createCode))
@@ -123,6 +129,7 @@ router.get('/teams/:teamId/sandboxes', firebaseRoute(sandboxes.manage))
 router.put('/teams/:teamId/sandboxes/:agentId', firebaseRoute(sandboxes.manage))
 router.delete('/teams/:teamId/sandboxes/:agentId', firebaseRoute(sandboxes.manage))
 router.get('/me', firebaseRoute(me.getMe))
+router.get('/me/daemon-login', firebaseRoute(me.daemonLogin))
 router.post('/me/push/token', firebaseRoute(me.savePushToken))
 router.post('/admin/users/:userId/plan', (req: IRequest, env: Env) => me.setUserPlan(req as Request, env))
 router.all('/teams/:teamId/graphs', firebaseRoute(graphs.handle))
@@ -133,6 +140,8 @@ router.get('/teams', firebaseRoute(teams.list))
 router.post('/teams',                    firebaseRoute(teams.create))
 router.patch('/teams/:teamId',           firebaseRoute(teams.updateSettings))
 router.delete('/teams/:teamId',          firebaseRoute(teams.deactivate))
+router.get('/teams/:teamId/revoke-access', firebaseRoute(revokeAccess.handle))
+router.post('/teams/:teamId/revoke-access', firebaseRoute(revokeAccess.handle))
 router.get ('/teams/:teamId/kill-switch',          firebaseRoute(killSwitch.handle))
 router.put ('/teams/:teamId/kill-switch',          firebaseRoute(killSwitch.handle))
 router.get ('/teams/:teamId/members',              firebaseRoute(teams.listMembers))
@@ -296,6 +305,10 @@ router.get('/terminal/:sessionId', async (req: IRequest, env: Env) => {
     if (d instanceof Response) return d
     const owner = (await resolveRelaySession(env, sessionId))?.agentId
     if (!owner || owner !== d.agentId) return err('forbidden', 403)
+    // Tells the relay whose daemon this is. Always set here, never taken from the client.
+    const upgrade = new Request(req as Request)
+    upgrade.headers.set('X-TSQ-User', d.userId)
+    return env.TERMINAL_RELAY.get(env.TERMINAL_RELAY.idFromName(sessionId)).fetch(upgrade)
   } else {
     // Browser path — one-time ticket issued by POST /terminal/ticket.
     // Tickets expire after 60 s and are deleted on first use, keeping the
@@ -311,9 +324,6 @@ router.get('/terminal/:sessionId', async (req: IRequest, env: Env) => {
     await env.POLL_CACHE.delete(`tt:${ticket}`)
     return res
   }
-
-  const id = env.TERMINAL_RELAY.idFromName(sessionId)
-  return env.TERMINAL_RELAY.get(id).fetch(req as Request)
 })
 
 router.all('*', () => err('not_found', 404))

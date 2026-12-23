@@ -108,7 +108,7 @@ describe('graph inbox, review and access', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       })
-    const auth = { uid: user, userId: user, email: 'owner@test.com', plan: 'pro' as const }
+    const auth = { uid: user, userId: user, email: 'owner@test.com', plan: 'pro' as const, signedInAt: 0 }
     const member = crypto.randomUUID()
     await db.batch([
       sql(
@@ -698,7 +698,7 @@ describe('graph inbox, review and access', () => {
   it('denies cross-project graph reads and nonmember access', async () => {
     const own = await fixture(),
       other = await fixture()
-    const auth = { uid: own.user, email: 'owner@test.com', userId: own.user, plan: 'pro' as const }
+    const auth = { uid: own.user, email: 'owner@test.com', userId: own.user, plan: 'pro' as const, signedInAt: 0 }
     const response = await graphRoute(
       new Request(`https://fixture.test/teams/${own.team}/graphs/${other.g.id}`),
       env() as unknown as Env,
