@@ -125,6 +125,22 @@ func KillSession(name string) error {
 	return exec.Command(tmuxBin, "kill-session", "-t", name).Run()
 }
 
+// KillAllSessions ends every session TaskSquad started (tasks, portals, supervisors,
+// dreams), and no other tmux session of the user. It returns the names it ended.
+func KillAllSessions() []string {
+	out, err := exec.Command(tmuxBin, "list-sessions", "-F", "#{session_name}").Output()
+	if err != nil {
+		return nil // no tmux, or no server running
+	}
+	var killed []string
+	for _, name := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if strings.HasPrefix(name, sessionPrefix) && KillSession("="+name) == nil {
+			killed = append(killed, name)
+		}
+	}
+	return killed
+}
+
 // CapturePane returns the last n lines of visible output from a tmux session.
 // Returns an empty string if the session does not exist or capture fails.
 func CapturePane(session string, lines int) string {

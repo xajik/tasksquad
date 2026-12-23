@@ -226,7 +226,7 @@ func runDaemon() {
 	// Before the first poll, so a new agent's first task already sees AGENTS.md.
 	agentsfile.EnsureAll(cfg.Agents)
 
-	go agent.RunBatch(cfg, rawAgents, batchCtrl)
+	go agent.RunBatch(cfg, rawAgents, batchCtrl, func() { engageKillSwitch(rawAgents) }, clearKillMarker)
 
 	// Start orphan cleanup (runs on startup + hourly)
 	token, err := auth.GetToken(cfg.Firebase.APIKey, cfg.Server.URL)

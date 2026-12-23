@@ -27,3 +27,8 @@ func terminateProcessGroup(pid int) {
 		syscall.Kill(-pid, syscall.SIGKILL) //nolint:errcheck
 	}()
 }
+
+// killProcessGroup ends the group led by pid at once, for a daemon about to exit.
+func killProcessGroup(pid int) {
+	syscall.Kill(-pid, syscall.SIGKILL) //nolint:errcheck
+}

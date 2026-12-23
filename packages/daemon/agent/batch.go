@@ -46,7 +46,10 @@ func (c *BatchController) ForcePoll() {
 // hammering the server. Backoff resets on the next successful or 304 response.
 //
 // On 401 the loop rotates the token once via ForceRotate and retries.
-func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController) {
+//
+// onKill runs when a kill switch covers this daemon, and must end the process.
+// notKilled runs after every heartbeat that is not told to stop.
+func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController, onKill, notKilled func()) {
 	nextInterval := time.Duration(cfg.Server.PollInterval) * time.Second
 	timer := time.NewTimer(0) // fire immediately for first poll
 	defer timer.Stop()
@@ -140,6 +143,13 @@ func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController) {
 		}
 
 		heartbeatOK()
+		for _, item := range agentMaps {
+			if kill, _ := item["kill"].(bool); kill {
+				onKill()
+				return
+			}
+		}
+		notKilled()
 		if is304 {
 			logger.Debug("[batch] 304 — inbox unchanged, all agents idle")
 			rateLimitBackoff = 0

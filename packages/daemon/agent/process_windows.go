@@ -16,3 +16,5 @@ func terminateProcessGroup(pid int) {
 		p.Kill() //nolint:errcheck
 	}
 }
+
+func killProcessGroup(pid int) { terminateProcessGroup(pid) }

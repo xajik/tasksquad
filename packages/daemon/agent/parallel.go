@@ -32,6 +32,17 @@ func (a *Agent) ActiveWork() int {
 	return n
 }
 
+// KillProcess ends this runtime's pipe provider, if it runs one, without waiting for
+// its output. Providers in tmux end with their session.
+func (a *Agent) KillProcess() {
+	a.st.mu.Lock()
+	pid := processPID(a.st.proc)
+	a.st.mu.Unlock()
+	if pid > 0 {
+		killProcessGroup(pid)
+	}
+}
+
 func (a *Agent) HookRuntimes() []hooks.Agent {
 	var result []hooks.Agent
 	for _, slot := range a.Runtimes() {

@@ -83,7 +83,7 @@ func run() error {
         }
         ctrl := agent.NewBatchController()
         hooks.StartHookServer(cfg, list, supervisor.New(cfg), ctrl)
-        go agent.RunBatch(cfg, raw, ctrl)
+        go agent.RunBatch(cfg, raw, ctrl, func() { os.Exit(0) }, func() {})
         fmt.Println("running")
         select {}
     case "keychain-read":

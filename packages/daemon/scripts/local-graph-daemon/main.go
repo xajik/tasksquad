@@ -77,7 +77,7 @@ func run() error {
 	if err := hooks.StartHookServer(cfg, hookAgents, nil, ctrl); err != nil {
 		return err
 	}
-	go agent.RunBatch(cfg, agents, ctrl)
+	go agent.RunBatch(cfg, agents, ctrl, func() { os.Exit(0) }, func() {})
 	logger.Info("Local Go daemon: real heartbeat, assignment, provider execution and session callbacks")
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
