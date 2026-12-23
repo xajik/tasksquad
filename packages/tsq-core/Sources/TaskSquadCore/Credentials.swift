@@ -20,12 +20,13 @@ public protocol CredentialStore: Sendable {
 /// Items either daemon creates then trust the same tool, so neither daemon (nor a
 /// rebuilt, differently-signed Swift binary) triggers a macOS authorization prompt.
 public enum CredentialError: LocalizedError {
-    case invalidEncoding, keychain(String), notLoggedIn
+    case invalidEncoding, keychain(String), notLoggedIn, accessRevoked
     public var errorDescription: String? {
         switch self {
         case .invalidEncoding: "Invalid Keychain credential encoding"
         case .keychain(let message): "Keychain: \(message.trimmingCharacters(in: .whitespacesAndNewlines))"
         case .notLoggedIn: "Not logged in — run: tsq login"
+        case .accessRevoked: "Access was revoked, so this daemon was logged out. Sign in again."
         }
     }
 }

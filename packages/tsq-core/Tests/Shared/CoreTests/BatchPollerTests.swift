@@ -29,6 +29,28 @@ private actor BatchTransport: HTTPTransport {
         XCTAssertEqual(timing.receive(status: 500), .seconds(2))
     }
 
+    func testRevokedAccessLogsOutWithoutRotating() async throws {
+        actor Tokens: TokenProvider {
+            var forced = 0, forgotten: [String] = []
+            func token(forceRotation: Bool) async throws -> String { if forceRotation { forced += 1 }; return "old" }
+            func forget(revoked token: String) async { forgotten.append(token) }
+        }
+        struct Refusing: HTTPTransport {
+            func send(_ request: URLRequest) async throws -> HTTPResult { .init(data: Data(#"{"error":"access_revoked"}"#.utf8), status: 401) }
+        }
+        let tokens = Tokens(), failed = expectation(description: "error")
+        let poller = BatchPoller(api: WorkerAPI(baseURL: "https://example.invalid", transport: Refusing()), tokens: tokens, pollInterval: 60,
+            entries: { [] }, receive: { _ in XCTFail("no reply to receive") }, onError: { error in
+                guard case CredentialError.accessRevoked = error else { return XCTFail("\(error)") }
+                failed.fulfill()
+            }, track: { _, _ in })
+        await poller.start()
+        await fulfillment(of: [failed], timeout: 5)
+        await poller.stop()
+        let forced = await tokens.forced, forgotten = await tokens.forgotten
+        XCTAssertEqual(forced, 0); XCTAssertEqual(forgotten, ["old"])
+    }
+
     func testInitialPoll401RetryAndForcePoll() async throws {
         let transport = BatchTransport(), tokens = BatchTokens()
         let first = expectation(description: "first response")

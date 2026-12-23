@@ -12,13 +12,17 @@ public struct HTTPResult: Sendable {
         self.headers = Dictionary(headers.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { _, new in new })
     }
     public func requireSuccess() throws {
-        guard (200..<300).contains(status) else { throw HTTPError(status: status) }
+        guard (200..<300).contains(status) else { throw HTTPError(status: status, code: (try? JSONDecoder().decode(JSONValue.self, from: data))?["error"]?.string) }
     }
 }
 
 public struct HTTPError: LocalizedError, Sendable {
-    public init(status: Int) { self.status = status }
+    public init(status: Int, code: String? = nil) { self.status = status; self.code = code }
     public let status: Int
+    /// The worker's error name, such as `access_revoked`.
+    public let code: String?
+    /// The login was revoked (worker: revoke-access.ts). Only signing in again helps.
+    public var isAccessRevoked: Bool { status == 401 && code == "access_revoked" }
     public var errorDescription: String? { "HTTP \(status)" }
 }
 

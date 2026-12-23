@@ -187,7 +187,10 @@ import TaskSquadDesign
         let email = await Task.detached { (try? KeychainCredentialStore().readWithoutPrompt(.email)) ?? "" }.value
         Log.daemonStarting(configuration, version: Bundle.main.object(forInfoDictionaryKey: "TSQVersion") as? String ?? "dev", email: email)
         let candidate = DaemonEngine(configuration: configuration, paths: paths, tokens: sharedAuthentication(), onError: { [weak self] message in
-            Task { @MainActor [weak self] in self?.error = message }
+            Task { @MainActor [weak self] in
+                self?.error = message
+                if message == CredentialError.accessRevoked.localizedDescription { self?.loginEmail = nil }
+            }
         }, onKill: {
             // Everything is closed already; a normal quit could still wait on the network.
             UserDefaults.standard.synchronize()

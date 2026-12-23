@@ -24,6 +24,19 @@ func IsLoggedIn() bool {
 	return token != ""
 }
 
+// ForgetRevoked logs out after the server refused token as revoked, unless the user has
+// signed in again meanwhile. A sandbox's credential belongs to the host, which replaces it.
+func ForgetRevoked(token string) {
+	if box, _ := sandboxToken(); box != "" {
+		return
+	}
+	cli, _ := keyring.Get(keychainService, keyCLIToken)
+	id, _ := keyring.Get(keychainService, keyIDToken)
+	if token == cli || (cli == "" && token == id) {
+		Logout() //nolint:errcheck
+	}
+}
+
 // Logout removes all stored credentials from the OS keychain.
 func Logout() error {
 	for _, key := range []string{keyIDToken, keyRefreshToken, keyExpiry, keyEmail, keyCLIToken, keyCLITokenExpiry} {

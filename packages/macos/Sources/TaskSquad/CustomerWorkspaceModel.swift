@@ -104,7 +104,13 @@ extension WorkspaceSection {
             throw ConfigurationError("Use an HTTPS API address, or HTTP on localhost for development.")
         }
         let authentication = auth()
-        return CustomerAPI(baseURL: url) { try await authentication.token(forceRotation: $0) }
+        return CustomerAPI(baseURL: url) { [weak self] force in
+            do { return try await authentication.token(forceRotation: force) }
+            catch let error as HTTPError where error.isAccessRevoked {
+                await self?.signOutRevoked()
+                throw CredentialError.accessRevoked
+            }
+        }
     }
     /// The project chosen in This Mac. Until there is one: the main window's, or the first whose
     /// sandboxes the user may set up.
@@ -176,6 +182,11 @@ extension WorkspaceSection {
         do { _ = try api() } catch { self.error = error.localizedDescription; return }
         await workspace.connect(refresh: false)
         if profile != nil { startNotificationMonitor() }
+    }
+    /// This window signs in as a daemon does, so revoking daemons signs it out too.
+    private func signOutRevoked() {
+        guard profile != nil else { return }
+        Task { await signOut(); error = "Access was revoked. Sign in again." }
     }
     func signOut() async {
         notificationTask?.cancel(); notificationTask = nil

@@ -118,6 +118,14 @@ public actor Authentication {
         guard !loggingOut, generation == credentialGeneration else { throw CredentialError.notLoggedIn }
     }
 
+    /// Logs out after the server refused `token` as revoked, unless the user has signed in
+    /// again meanwhile (Go: auth.ForgetRevoked).
+    public func forget(revoked token: String) async {
+        let cli = (try? store.read(.cliToken)) ?? nil, id = (try? store.read(.idToken)) ?? nil
+        guard token == cli || ((cli ?? "").isEmpty && token == id) else { return }
+        do { try await logout() } catch { Log.warn("[auth] could not delete the revoked login: \(error.localizedDescription)") }
+    }
+
     public func logout() async throws {
         guard !loggingOut else { return }
         loggingOut = true

@@ -116,6 +116,13 @@ func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController, onKill
 				timer.Reset(rateLimitBackoff)
 				return
 			}
+			if isRevoked(err) {
+				// Rotating is refused too: only a new sign-in gives access again.
+				logger.Error("[batch] access revoked — this daemon was logged out. Run: tsq login")
+				auth.ForgetRevoked(token)
+				timer.Reset(nextInterval)
+				return
+			}
 			if isUnauthorized(err) {
 				logger.Warn("[batch] received 401 — rotating token and retrying once...")
 				newToken, rotErr := auth.ForceRotate(cfg.Firebase.APIKey, cfg.Server.URL)
@@ -239,6 +246,11 @@ func RunBatch(cfg *config.Config, agents []*Agent, ctrl *BatchController, onKill
 // isUnauthorized returns true when the API error indicates a 401 response.
 func isUnauthorized(err error) bool {
 	return strings.Contains(err.Error(), "HTTP 401")
+}
+
+// isRevoked returns true when the user revoked this daemon's login.
+func isRevoked(err error) bool {
+	return isUnauthorized(err) && strings.Contains(err.Error(), "access_revoked")
 }
 
 // isRateLimited returns true when the API error indicates a 429 response.

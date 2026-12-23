@@ -2,7 +2,10 @@ import Foundation
 
 public protocol TokenProvider: Sendable {
     func token(forceRotation: Bool) async throws -> String
+    /// The server refused `token` as revoked: delete that login.
+    func forget(revoked token: String) async
 }
+public extension TokenProvider { func forget(revoked token: String) async { } }
 extension Authentication: TokenProvider { }
 
 /// Scheduling policy from agent/batch.go, independent of clocks/network for tests.
@@ -99,6 +102,13 @@ public actor BatchPoller {
             guard expected == generation, !Task.isCancelled else { return }
             let response: HTTPResult
             do { response = try await api.batch(entries: list, token: token, etag: timing.etag) }
+            catch let error as HTTPError where error.isAccessRevoked {
+                // Rotating is refused too: only a new sign-in gives access again.
+                Log.error("[batch] access revoked — this daemon was logged out. Run: tsq login")
+                logged = true
+                await tokens.forget(revoked: token)
+                throw CredentialError.accessRevoked
+            }
             catch let error as HTTPError where error.status == 401 {
                 Log.warn("[batch] received 401 — rotating token and retrying once...")
                 let token: String
