@@ -39,7 +39,7 @@ struct PortalHomeView: View {
             for route in path {
                 switch route {
                 case .record(let id): selectedRecord = id
-                case .projects, .account: utility = route
+                case .projects, .account, .killSwitch: utility = route
                 case .section: break
                 }
             }
@@ -111,6 +111,7 @@ struct PortalHomeView: View {
                 case .section(let section): sectionScreen(section, root: false)
                 case .projects: projects
                 case .account: account
+                case .killSwitch: KillSwitchView(model: model).navigationBarTitleDisplayMode(.inline)
                 }
             }
         }
@@ -196,7 +197,13 @@ struct PortalHomeView: View {
         }
         .sheet(item: $utility) { route in
             NavigationStack {
-                Group { if route == .account { account } else { projects } }
+                Group {
+                    switch route {
+                    case .account: account
+                    case .killSwitch: KillSwitchView(model: model).navigationBarTitleDisplayMode(.inline)
+                    default: projects
+                    }
+                }
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { utility = nil } } }
             }
         }
@@ -220,7 +227,7 @@ struct MobileSectionScreen: View {
         Group {
             if !current { ProgressView() }
             else if model.projectID.isEmpty { noProject }
-            else if section == .settings { MobileProjectSettings(model: model) }
+            else if section == .settings { MobileProjectSettings(model: model) { open(.killSwitch) } }
             else { list }
         }
         .modifier(MobileWorkspaceSearch(model: model, enabled: current))
@@ -398,6 +405,7 @@ struct MobileMoreList: View {
 
 struct MobileProjectSettings: View {
     @ObservedObject var model: WorkspaceStore
+    let openKillSwitch: () -> Void
     var body: some View {
         Form {
             Section("Project") {
@@ -410,6 +418,15 @@ struct MobileProjectSettings: View {
                     Toggle("Project memory", isOn: setting("memory_enabled"))
                 } footer: { Text("Agents can save what they learn in this project and reuse it in later tasks.") }
             }
+            Section {
+                Button(action: openKillSwitch) {
+                    HStack {
+                        Label("Kill Switch", systemImage: "power")
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("kill-switch")
+            } footer: { Text("Stop your agents’ daemons remotely, by account, project or agent.") }
         }
     }
     private func setting(_ key: String) -> Binding<Bool> { Binding(get: { model.currentProject?.flag(key) ?? false }, set: { value in Task { if await model.perform(.setProjectFlag(project: model.projectID, key: key, value)) != nil { await model.connect() } } }) }

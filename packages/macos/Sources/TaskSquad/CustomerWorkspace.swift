@@ -390,11 +390,11 @@ struct CustomerProjectPage: View {
                 EmptyState(icon: .folderPlus, title: "Create Your First Project", message: "Projects group your agents, tasks and team members.") {
                     Button("New Project…") { ui.newProject() }.buttonStyle(.glassProminent)
                 }
-            } else if model.section == .analytics { CustomerAnalytics(model: model) }
-            else { settings }
+            } else if model.section == .analytics { CustomerAnalytics(model: model).navigationTitle(model.section.title) }
+            else { NavigationStack { settings.navigationTitle(model.section.title) }.id(model.teamID) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(model.teamID.isEmpty ? "TaskSquad" : model.section.title)
+        .modifier(EmptyProjectTitle(empty: model.teamID.isEmpty))
         .navigationSubtitle(model.currentTeam?.title ?? "")
     }
     private var settings: some View {
@@ -407,6 +407,11 @@ struct CustomerProjectPage: View {
                     Toggle("Project memory", isOn: Binding(get: { model.currentTeam?.flag("memory_enabled") ?? false }, set: { setTeamSetting("memory_enabled", $0) }))
                 }
             }
+            Section {
+                NavigationLink {
+                    KillSwitchView(model: model.workspace).frame(maxWidth: 760).frame(maxWidth: .infinity)
+                } label: { Label("Kill Switch", systemImage: "power") }.accessibilityIdentifier("kill-switch")
+            } footer: { Text("Stop your agents’ daemons remotely, by account, project or agent.") }
             Section("Project access") {
                 if model.isOwner {
                     Button("Delete Project…", role: .destructive) {
@@ -432,6 +437,11 @@ struct CustomerProjectPage: View {
             if await model.perform(operation) != nil { await model.connect() }
         }
     }
+}
+
+private struct EmptyProjectTitle: ViewModifier {
+    let empty: Bool
+    func body(content: Content) -> some View { if empty { content.navigationTitle("TaskSquad") } else { content } }
 }
 
 /// Sheets and confirmation dialogs for the main window.

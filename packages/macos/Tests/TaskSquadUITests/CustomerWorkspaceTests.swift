@@ -44,6 +44,7 @@ private actor WorkspaceTransport: HTTPTransport {
         if last == "item-1" { return response(record) }
         if last == "messages", let messages { return response(messages) }
         if last == "agents" { return response(#"{"agents":[{"id":"agent-1","name":"Builder","status":"online"}]}"#) }
+        if last == "kill-switch" { return response(#"{"account":false,"project":true,"agents":[{"id":"agent-1","name":"Builder","enabled":true}],"can_manage":true}"#) }
         if last == "stats" { return response(Self.stats) }
         let envelope = last == "sub-agents" ? "sub_agents" : last
         if last == "notes" {
@@ -223,6 +224,8 @@ private actor WorkspaceTransport: HTTPTransport {
         }
         model.section = .inbox; model.selectedID = "item-1"; await model.refresh()
         try render(window(model), name: "customer-inbox-dark", appearance: .darkAqua)
+        let switches = KillSwitch(try await model.workspace.api.request(KillSwitch.path(project: "team-1")))
+        try render(KillSwitchView(model: model.workspace, state: switches), name: "customer-kill-switch", appearance: .aqua, size: NSSize(width: 700, height: 760))
         let request = CustomerEditorRequest(title: "New Task", fields: CustomerField.fields(for: .inbox), attachments: true) { _, _ in false }
         try render(CustomerEditor(model: model, request: request), name: "customer-compose", appearance: .aqua)
         let working = VStack(spacing: 12) {

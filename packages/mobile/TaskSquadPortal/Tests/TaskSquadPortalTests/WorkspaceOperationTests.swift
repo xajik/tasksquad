@@ -19,6 +19,16 @@ final class WorkspaceOperationTests: XCTestCase {
         assert(.setPaused(.agents, project: "p", id: "a", paused: true), "POST", "teams/p/agents/a/pause", ["paused": .bool(true)])
     }
 
+    func testKillSwitch() {
+        assert(.setKillSwitch(project: "p", .account, true), "PUT", "teams/p/kill-switch", ["scope": .string("account"), "enabled": .bool(true)])
+        assert(.setKillSwitch(project: "p", .project, false), "PUT", "teams/p/kill-switch", ["scope": .string("project"), "enabled": .bool(false)])
+        assert(.setKillSwitch(project: "p", .agent("a"), true), "PUT", "teams/p/kill-switch", ["scope": .string("agent"), "agent_id": .string("a"), "enabled": .bool(true)])
+        let state = KillSwitch(.object(["account": .bool(false), "project": .bool(true), "can_manage": .bool(true),
+            "agents": .array([.object(["id": .string("a"), "name": .string("Builder"), "enabled": .bool(true)])])]))
+        XCTAssertEqual([state.isOn(.account), state.isOn(.project), state.isOn(.agent("a")), state.isOn(.agent("b"))], [false, true, true, false])
+        XCTAssertTrue(state.canManage)
+    }
+
     func testCreateAddsProjectAndNormalizesInboxPayload() {
         let op = WorkspaceOperation.create(.inbox, project: "p", values: ["subject": .string("s"), "save_tokens_enabled": .bool(true), "scheduled_at": .null, "close_steps": .array([])])
         assert(op, "POST", "tasks", ["subject": .string("s"), "team_id": .string("p"), "save_tokens": .object(["enabled": .bool(true), "level": .string("full")])])

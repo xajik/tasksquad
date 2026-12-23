@@ -102,6 +102,11 @@ async def handler(req):
         if resource=='agents' and len(path)==3: return response({'agents':state['agents'] if team in ('demo', SEED and state['projects'][0]['id']) else []})
         if resource=='stats' and 'stats' in state: return response(state['stats'])
         if resource=='stats': return response({'totals':dict(created=3,done=1,failed=0,in_progress=2,scheduled=0),'usage':dict(turns=5,input_tokens=120,output_tokens=240,tool_calls=2,tool_errors=0)})
+        if resource=='kill-switch':
+            on=state['resources'].setdefault(key,{})
+            if req.method=='PUT': on[body.get('agent_id') or body['scope']]=body['enabled']
+            return response(dict(account=on.get('account',False),project=on.get('project',False),can_manage=True,
+                agents=[dict(id=a['id'],name=a['name'],enabled=on.get(a['id'],False)) for a in state['agents']]))
         items=state['resources'].setdefault(key,[])
         if len(path)>4 and path[4]=='tasks': return response({'tasks':[]})
         if len(path)>4 and path[4]=='comments':

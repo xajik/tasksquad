@@ -89,5 +89,14 @@ public struct WorkspaceOperation: Sendable {
 
     public static func createProject(values: [String: JSONValue]) -> Self { .init(["teams"], body: values) }
     public static func setProjectFlag(project: String, key: String, _ value: Bool) -> Self { .init(["teams", project], method: "PATCH", body: [key: .bool(value)]) }
+    public static func setKillSwitch(project: String, _ scope: KillSwitch.Scope, _ enabled: Bool) -> Self {
+        var body: [String: JSONValue] = ["enabled": .bool(enabled)]
+        switch scope {
+        case .account: body["scope"] = .string("account")
+        case .project: body["scope"] = .string("project")
+        case .agent(let id): body["scope"] = .string("agent"); body["agent_id"] = .string(id)
+        }
+        return .init(KillSwitch.path(project: project), method: "PUT", body: body)
+    }
     public static func deleteProject(_ project: String) -> Self { .init(["teams", project], method: "DELETE") }
 }

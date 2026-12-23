@@ -489,6 +489,29 @@ import CryptoKit
         XCTAssertFalse(app.switches["Project memory"].exists)
         XCTAssertFalse(app.buttons["Sign out"].exists)
     }
+    func test34KillSwitchAsksBeforeStoppingAndTurnsOffDirectly() async throws {
+        try await launch()
+        section("Settings")
+        let link = app.descendants(matching: .any)["kill-switch"].firstMatch
+        for _ in 0..<4 where !link.exists || !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Kill Switch"].waitForExistence(timeout: 5))
+        let project = app.switches["kill-switch-project"].firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        func flip() { project.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+        func wait(_ value: String) async {
+            await fulfillment(of: [expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: project)], timeout: 5)
+        }
+        flip()
+        let stop = app.buttons["Stop Now"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertEqual(project.value as? String, "0", "nothing changes before confirming")
+        stop.tap()
+        await wait("1")
+        screenshot("40-kill-switch")
+        flip()
+        await wait("0")
+    }
     func test23TabBarAndMoreReachEverySection() async throws {
         try await launch()
         guard compact else { throw XCTSkip("Regular width shows every section in the sidebar") }
