@@ -86,6 +86,16 @@ export interface TeamStats {
   agents: AgentStats[]
 }
 
+export interface KillSwitchState {
+  account: boolean
+  project: boolean
+  agents: { id: string; name: string; enabled: boolean }[]
+  can_manage: boolean
+}
+export type KillSwitchChange =
+  | { scope: 'account' | 'project'; enabled: boolean }
+  | { scope: 'agent'; agent_id: string; enabled: boolean }
+
 export const api = {
   me: () => request<UserProfile>('/me'),
   stats: {
@@ -109,6 +119,11 @@ export const api = {
       }),
     delete: (teamId: string) =>
       request<{ ok: boolean }>(`/teams/${teamId}`, { method: 'DELETE' }),
+  },
+  killSwitch: {
+    get: (teamId: string) => request<KillSwitchState>(`/teams/${teamId}/kill-switch`),
+    set: (teamId: string, change: KillSwitchChange) =>
+      request<KillSwitchState>(`/teams/${teamId}/kill-switch`, { method: 'PUT', body: JSON.stringify(change) }),
   },
   members: {
     list: (teamId: string) =>

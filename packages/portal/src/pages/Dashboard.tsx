@@ -5,10 +5,11 @@ import { formatBody } from '../lib/formatBody'
 import { localGraphToken } from '../lib/localGraph'
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { signOut } from 'firebase/auth'
-import { Routes, Route, useNavigate, useParams, useLocation } from 'react-router-dom'
+import { Link, Routes, Route, useNavigate, useParams, useLocation } from 'react-router-dom'
 import { auth } from '../lib/firebase'
 import { trackEvent } from '../lib/analytics'
 import { api, type Agent, type Task, type Message, type Team, type Member, type MessageAttachment } from '../lib/api'
+import { KillSwitch } from './KillSwitch'
 import { MessageType } from '../lib/messageTypes'
 import { requestNotificationPermission, notify, STATUS_NOTIF, registerPushToken } from '../lib/notifications'
 import { cn } from '@/lib/utils'
@@ -63,6 +64,7 @@ import {
   Inbox,
   Network,
   Settings,
+  Power,
   Bot,
   User,
   Users,
@@ -2644,6 +2646,19 @@ export function SettingsView({ teamName, currentTeam, onDelete, onLeave, plan: _
           </div>
         )}
 
+        <Link to="/dashboard/settings/kill-switch" className="flex items-center justify-between gap-4 py-4 border-t group">
+          <div className="flex-1">
+            <div className="flex items-center gap-2 text-sm font-semibold group-hover:underline">
+              <Power className="h-4 w-4" />
+              Kill Switch
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Stop your agents' daemons remotely, by account, project or agent.
+            </p>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+        </Link>
+
         {!isOwner && (
           <div className="space-y-4 pt-4 border-t">
             <h3 className="text-lg font-semibold flex items-center gap-2">
@@ -2829,7 +2844,7 @@ export default function Dashboard() {
   const isAgents = location.pathname === '/dashboard/agents'
   const isMembers = location.pathname === '/dashboard/members'
   const isConveyors = location.pathname === '/dashboard/conveyor'
-  const isSettings = location.pathname === '/dashboard/settings'
+  const isSettings = location.pathname.startsWith('/dashboard/settings')
   const isGraph = location.pathname.startsWith('/dashboard/graphs')
   const isNotes = location.pathname.startsWith('/dashboard/notes')
   const isSkills = location.pathname.startsWith('/dashboard/skills')
@@ -3120,6 +3135,7 @@ export default function Dashboard() {
           <Route path="/memory" element={<Memory teamId={teamId} currentTeam={currentTeam} />} />
           <Route path="/analytics" element={<Analytics teamId={teamId} />} />
           <Route path="/agents" element={<AgentsView teamId={teamId} isMaintainer={isMaintainer} plan={plan} />} />          <Route path="/members" element={<MembersView teamId={teamId} currentTeam={currentTeam} plan={plan} internalUserId={internalUserId} />} />
+          <Route path="/settings/kill-switch" element={<KillSwitch key={teamId} teamId={teamId} teamName={teamName} />} />
           <Route path="/settings" element={<SettingsView teamName={teamName} currentTeam={currentTeam} onDelete={handleDeleteProject} onLeave={handleLeaveProject} plan={plan} isOwner={isOwner} isMaintainer={isMaintainer} onRefresh={refreshTeams} />} />
         </Routes>
       </main>

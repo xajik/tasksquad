@@ -12,6 +12,7 @@ Select a topic from the sidebar to get started.
 - [TaskSquad design system](/docs/design-system) — colors, components, and interaction patterns.
 - [System Architecture](/docs/concepts/architecture)
 - [Security](/docs/concepts/security)
+- [Kill Switch](/docs/concepts/kill-switch)
 - [Inbox & Tasks](/docs/concepts/inbox)
 - [Notes](/docs/concepts/notes)
 - [Conveyor](/docs/concepts/conveyor)
