@@ -98,5 +98,14 @@ public struct WorkspaceOperation: Sendable {
         }
         return .init(KillSwitch.path(project: project), method: "PUT", body: body)
     }
+    public static func revokeAccess(project: String, _ scope: AccessStatus.Scope) -> Self {
+        var body: [String: JSONValue] = [:]
+        switch scope {
+        case .daemons: body["scope"] = .string("daemons")
+        case .project: body["scope"] = .string("project")
+        case .agent(let id): body["scope"] = .string("agent"); body["agent_id"] = .string(id)
+        }
+        return .init(AccessStatus.path(project: project), body: body)
+    }
     public static func deleteProject(_ project: String) -> Self { .init(["teams", project], method: "DELETE") }
 }

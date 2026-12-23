@@ -512,6 +512,25 @@ import CryptoKit
         flip()
         await wait("0")
     }
+    func test35RevokeAccessAsksFirstAndShowsWhen() async throws {
+        try await launch()
+        section("Settings")
+        let link = app.descendants(matching: .any)["revoke-access"].firstMatch
+        for _ in 0..<4 where !link.exists || !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Revoke Access"].waitForExistence(timeout: 5))
+        let revoke = app.buttons["revoke-agent-agent"].firstMatch
+        XCTAssertTrue(revoke.waitForExistence(timeout: 5))
+        let stamp = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Last revoked'"))
+        revoke.tap()
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Revoke Access'")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertEqual(stamp.count, 0, "nothing changes before confirming")
+        confirm.tap()
+        XCTAssertTrue(stamp.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(stamp.count, 1)
+        screenshot("41-revoke-access")
+    }
     func test23TabBarAndMoreReachEverySection() async throws {
         try await launch()
         guard compact else { throw XCTSkip("Regular width shows every section in the sidebar") }

@@ -4,7 +4,7 @@ import TaskSquadPortalUI
 import TaskSquadDesign
 
 enum MobileRoute: Hashable, Identifiable {
-    case record(String), section(WorkspaceSection), projects, account, killSwitch
+    case record(String), section(WorkspaceSection), projects, account, killSwitch, revokeAccess
     var id: Self { self }
 }
 

@@ -107,6 +107,11 @@ async def handler(req):
             if req.method=='PUT': on[body.get('agent_id') or body['scope']]=body['enabled']
             return response(dict(account=on.get('account',False),project=on.get('project',False),can_manage=True,
                 agents=[dict(id=a['id'],name=a['name'],enabled=on.get(a['id'],False)) for a in state['agents']]))
+        if resource=='revoke-access':
+            revoked=state['resources'].setdefault(key,{})
+            if req.method=='POST': revoked[body.get('agent_id') or body['scope']]=time.time()*1000
+            return response(dict(daemons_revoked_at=revoked.get('daemons'),can_manage=True,
+                agents=[dict(id=a['id'],name=a['name'],revoked_at=revoked.get(a['id'],revoked.get('project'))) for a in state['agents']]))
         items=state['resources'].setdefault(key,[])
         if len(path)>4 and path[4]=='tasks': return response({'tasks':[]})
         if len(path)>4 and path[4]=='comments':

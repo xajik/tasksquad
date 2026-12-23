@@ -412,6 +412,11 @@ struct CustomerProjectPage: View {
                     KillSwitchView(model: model.workspace).frame(maxWidth: 760).frame(maxWidth: .infinity)
                 } label: { Label("Kill Switch", systemImage: "power") }.accessibilityIdentifier("kill-switch")
             } footer: { Text("Stop your agents’ daemons remotely, by account, project or agent.") }
+            Section {
+                NavigationLink {
+                    RevokeAccessView(model: model.workspace, signsOutThisApp: true).frame(maxWidth: 760).frame(maxWidth: .infinity)
+                } label: { Label("Revoke Access", systemImage: "key.slash") }.accessibilityIdentifier("revoke-access")
+            } footer: { Text("Make daemon and agent logins invalid until someone signs in again.") }
             Section("Project access") {
                 if model.isOwner {
                     Button("Delete Project…", role: .destructive) {

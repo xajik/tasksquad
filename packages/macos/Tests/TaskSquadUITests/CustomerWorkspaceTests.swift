@@ -45,6 +45,7 @@ private actor WorkspaceTransport: HTTPTransport {
         if last == "messages", let messages { return response(messages) }
         if last == "agents" { return response(#"{"agents":[{"id":"agent-1","name":"Builder","status":"online"}]}"#) }
         if last == "kill-switch" { return response(#"{"account":false,"project":true,"agents":[{"id":"agent-1","name":"Builder","enabled":true}],"can_manage":true}"#) }
+        if last == "revoke-access" { return response(#"{"daemons_revoked_at":1800000000000,"agents":[{"id":"agent-1","name":"Builder","revoked_at":null}],"can_manage":true}"#) }
         if last == "stats" { return response(Self.stats) }
         let envelope = last == "sub-agents" ? "sub_agents" : last
         if last == "notes" {
@@ -226,6 +227,8 @@ private actor WorkspaceTransport: HTTPTransport {
         try render(window(model), name: "customer-inbox-dark", appearance: .darkAqua)
         let switches = KillSwitch(try await model.workspace.api.request(KillSwitch.path(project: "team-1")))
         try render(KillSwitchView(model: model.workspace, state: switches), name: "customer-kill-switch", appearance: .aqua, size: NSSize(width: 700, height: 760))
+        let access = AccessStatus(try await model.workspace.api.request(AccessStatus.path(project: "team-1")))
+        try render(RevokeAccessView(model: model.workspace, signsOutThisApp: true, status: access), name: "customer-revoke-access", appearance: .aqua, size: NSSize(width: 700, height: 760))
         let request = CustomerEditorRequest(title: "New Task", fields: CustomerField.fields(for: .inbox), attachments: true) { _, _ in false }
         try render(CustomerEditor(model: model, request: request), name: "customer-compose", appearance: .aqua)
         let working = VStack(spacing: 12) {

@@ -29,6 +29,16 @@ final class WorkspaceOperationTests: XCTestCase {
         XCTAssertTrue(state.canManage)
     }
 
+    func testRevokeAccess() {
+        assert(.revokeAccess(project: "p", .daemons), "POST", "teams/p/revoke-access", ["scope": .string("daemons")])
+        assert(.revokeAccess(project: "p", .project), "POST", "teams/p/revoke-access", ["scope": .string("project")])
+        assert(.revokeAccess(project: "p", .agent("a")), "POST", "teams/p/revoke-access", ["scope": .string("agent"), "agent_id": .string("a")])
+        let status = AccessStatus(.object(["daemons_revoked_at": .null, "can_manage": .bool(true),
+            "agents": .array([.object(["id": .string("a"), "revoked_at": .number(2000)]), .object(["id": .string("b"), "revoked_at": .null])])]))
+        XCTAssertNil(status.daemonsRevokedAt)
+        XCTAssertEqual(status.agents.map(AccessStatus.revokedAt), [Date(timeIntervalSince1970: 2), nil])
+    }
+
     func testCreateAddsProjectAndNormalizesInboxPayload() {
         let op = WorkspaceOperation.create(.inbox, project: "p", values: ["subject": .string("s"), "save_tokens_enabled": .bool(true), "scheduled_at": .null, "close_steps": .array([])])
         assert(op, "POST", "tasks", ["subject": .string("s"), "team_id": .string("p"), "save_tokens": .object(["enabled": .bool(true), "level": .string("full")])])
